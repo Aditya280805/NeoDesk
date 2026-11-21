@@ -1,6 +1,6 @@
 # Phase 1 checkpoint
 
-Branch: codex/live-fno-phase1. Baseline: 7ef8b60. Progress: 15/24 overall, 6/7 in Phase 1, 5/5 in Phase 2, and 4/8 in Phase 3. [Task tracker](PLAN.md)
+Branch: codex/live-fno-phase1. Baseline: 7ef8b60. Progress: 18/24 overall, 6/7 in Phase 1, 5/5 in Phase 2, and 7/8 in Phase 3. [Task tracker](PLAN.md)
 
 | Task | Verification |
 |---|---|
@@ -61,3 +61,15 @@ The production build passed on retry. The installed Next.js version emitted the 
 Verification: 93 focused backend tests passed. The final 15 calculator and publication tests passed after adding pinned detail reads. Migration 003 was applied to the local database and collector permissions were verified. The downloader successfully parsed the historical November 20 NSE report. The ongoing ranking loop remains to be exercised with actual Kotak quotes during Task 07.
 
 Resume at Task 17 for authenticated strategy, yields and positions reads. Task 07 remains open.
+
+## Tasks 17–20 · 2026-11-21 IST
+
+- 17 complete. Authenticated strategy registry, yield pages, pinned detail evidence and owner-scoped position reads are available. Stock and expiry filters, three return sorts, flagged-row inclusion and deterministic pagination use the saved run.
+- 18 complete. Strategies opens Covered Call Yields. Filters and pagination preserve the selected ranking. Analyze opens the exact saved quote evidence in a new tab, with both contracts and the lot quantity preselected. Moving-average backtests and the existing collar analysis remain accessible.
+- 19 complete. Paper and broker views show separate account inventory and timestamps. Verified deliverable shares are allocated once, in expiry order, with partial uncovered quantities visible. Unknown identity, lots, overlapping holdings and stale portfolio evidence suppress coverage claims. The paper view uses the recorded positions ledger. The existing simulator only opens long cash/option positions and signed futures, so the paper short-call reconciliation used a signed ledger fixture.
+- 20 fixture verification passed. Saved 7-day and 35-day calls were recalculated and sorted against PostgreSQL, then opened as owner-scoped evidence. With 100 paper shares and two 100-unit calls, the second lot was uncovered. With 150 shares the second call had 50 covered and 50 uncovered. The independent broker fixture had different holdings, and a stale portfolio did not claim coverage even with fresh buyback quotes.
+
+Task 20 remains open for live verification. After Task 07 records valid Kotak coverage, record the completed run ID and quote timestamps, recalculate at least one live row from its saved spot and bid, and reconcile paper holdings and authenticated broker holdings separately. Capture an existing broker short call where available and compare held, committed, free and uncovered shares against the account. Record market and portfolio timestamps independently. Use existing positions for reconciliation.
+
+Backend verification: 105 tests passed across strategy and market APIs, PostgreSQL storage, calculation, and existing strategy workflows. Frontend verification covers the pinned drill-down and preselected legs.
+All 95 frontend tests, lint and production build passed. Next.js continued to emit its advisory for the installed version.

@@ -1,4 +1,5 @@
 import { FormEvent, useState, useEffect } from 'react'
+import CoveredCalls from '@/components/CoveredCalls'
 import InstrumentPicker from '@/components/InstrumentPicker'
 import { api, failure, Instrument, money } from '@/lib/api'
 import { useMarketStore } from '@/stores/marketStore'
@@ -17,6 +18,7 @@ type ActiveStrategy = {
 }
 
 export default function Strategies() {
+  const [view, setView] = useState<'covered_call' | 'backtest'>('covered_call')
   const [instrument, setInstrument] = useState<Instrument | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const [error, setError] = useState('')
@@ -138,6 +140,12 @@ export default function Strategies() {
 
   return (
     <>
+      <nav className="toolbar" aria-label="Strategy sections">
+        <button type="button" aria-pressed={view === 'covered_call'} onClick={() => setView('covered_call')}>Covered Calls</button>
+        <button type="button" aria-pressed={view === 'backtest'} onClick={() => setView('backtest')}>Moving-average backtests</button>
+      </nav>
+      {view === 'covered_call' && <CoveredCalls />}
+      <div hidden={view !== 'backtest'}>
       <div className="page-heading">
         <div>
           <p className="eyebrow">TURN AN IDEA INTO A TEST</p>
@@ -310,6 +318,7 @@ export default function Strategies() {
           </section>
         </>
       )}
+      </div>
     </>
   )
 }

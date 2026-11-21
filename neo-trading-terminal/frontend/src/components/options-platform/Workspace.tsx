@@ -16,6 +16,7 @@ export default function Workspace() {
 }
 function OwnedWorkspace() {
   const [tab, setTab] = useState('Data readiness'), [errors, setErrors] = useState<Record<string, string>>({}), [pending, setPending] = useState(0)
+  const [drilldown, setDrilldown] = useState<{ run: string; opportunity: string }>()
   const [capabilities, setCapabilities] = useState<unknown>(), [selected, setSelected] = useState({ kind: '', id: '' })
   const client = useRef<PlatformRequests | null>(null), alive = useRef(false), epoch = useRef(0)
   const operations = useRef(new Map<string, number>())
@@ -69,6 +70,14 @@ function OwnedWorkspace() {
   }, [])
   const loadCapabilities = useCallback(async () => { const result = await request('/capabilities'); if (result !== undefined) setCapabilities(result) }, [request])
   useEffect(() => { const initial = setTimeout(() => void loadCapabilities(), 0); return () => clearTimeout(initial) }, [loadCapabilities])
+  useEffect(() => {
+    const query = new URLSearchParams(window.location?.search ?? '')
+    const run = query.get('run')
+    const opportunity = query.get('opportunity')
+    if (!run || !opportunity || ![run, opportunity].every(id => /^[a-f0-9-]{36}$/i.test(id))) return
+    const timer = setTimeout(() => { setDrilldown({ run, opportunity }); setTab('Strategies') }, 0)
+    return () => clearTimeout(timer)
+  }, [])
   const tabs = ['Data readiness', 'Strategies', 'Monitoring', 'Scanner', 'Backtesting', 'Explanations']
   const failedResources = Object.entries(errors)
   return <Context.Provider value={{ request, cancel, busy: pending > 0, selectReport: (kind, id) => { cancel('explanation'); cancel('explanation-reports'); setSelected({ kind, id }); setTab('Explanations') } }}><main className="options-platform">
@@ -77,7 +86,7 @@ function OwnedWorkspace() {
     {failedResources.length > 0 && <div role="alert" tabIndex={-1} className="op-error"><strong>Request unavailable.</strong><ul>{failedResources.map(([resource, message]) => <li key={resource}>{resource} · {message}</li>)}</ul><p>Prior evidence for these resources remains stale until successfully refreshed. Your draft is retained.</p></div>}
     <p role="status" aria-live="polite">{pending > 0 ? 'Working…' : failedResources.length ? 'Retained evidence may be stale.' : 'Ready. Missing values remain unavailable; zero is displayed as zero.'}</p>
     {tab === 'Data readiness' && <section className="op-panel"><h2>Adapter data readiness</h2><p>This reviewed capability inventory is not a live broker verification. The Strategies view reads saved NSE observations. Unsupported or unverified fields can limit what an analysis can assess.</p><button onClick={() => void loadCapabilities()}>Refresh readiness</button><Evidence value={capabilities ?? 'Not loaded'} /><p>{String(object(capabilities).notice ?? 'Unsupported or unverified fields prevent an executable assessment. Historical imports are separately labelled.')}</p></section>}
-    <div hidden={tab !== 'Strategies'}><Strategy visible={tab === 'Strategies'} /></div>
+    <div hidden={tab !== 'Strategies'}><Strategy visible={tab === 'Strategies'} drilldown={drilldown} /></div>
     <div hidden={tab !== 'Monitoring'}><Monitoring visible={tab === 'Monitoring'} /></div>
     <div hidden={tab !== 'Scanner'}><Jobs kind="scans" visible={tab === 'Scanner'} /></div>
     <div hidden={tab !== 'Backtesting'}><Jobs kind="backtests" visible={tab === 'Backtesting'} /></div>

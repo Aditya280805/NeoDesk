@@ -34,6 +34,14 @@ def _fresh(row, cutoff, age):
     return stamp is not None and timedelta() <= cutoff - stamp <= age
 
 
+def _analysis_quote(row):
+    token = row.get("token")
+    identifier = f'{row["segment"]}|{token}' if token else row["id"]
+    return dict(instrument_id=identifier, payload=row.get("payload"), source=row.get("quote_source"),
+                observed_at=row['order_at'].isoformat() if row.get('order_at') else None,
+                exchange_timestamp=row['observed_at'].isoformat() if row.get('observed_at') else None)
+
+
 def covered_call_candidates(instruments, banned_symbols, cutoff, expiry_session_close, max_age):
     stocks = defaultdict(list)
     for row in instruments:
@@ -114,6 +122,7 @@ def covered_call_candidates(instruments, banned_symbols, cutoff, expiry_session_
         metrics = {
             "ban_status": ban_status, "days_remaining": days, "lot_size": lot,
             "call_contract_id": call["id"], "stock_contract_id": stock["id"],
+            "analysis_quotes": {"stock": _analysis_quote(stock), "call": _analysis_quote(call)},
             "stock_price": str(spot) if spot is not None else None, "strike": str(strike),
             "call_bid": str(bid) if bid is not None else None, "call_ask": str(ask) if ask is not None else None,
             "spread_ratio": str(spread) if spread is not None else None,

@@ -18,8 +18,9 @@ function marketTime(value: unknown) {
 
 export const costKeys = ['opening_fees_inr', 'expiry_fees_inr', 'stock_slippage_per_unit', 'call_slippage_per_unit', 'put_slippage_per_unit']
 export const costs = (v: Fields) => Object.fromEntries(costKeys.map(k => [k, moneyText(v[k] ?? '', true)]))
-export default function Strategy({ visible }: { visible: boolean }) {
+export default function Strategy({ visible, drilldown }: { visible: boolean; drilldown?: { run: string; opportunity: string } }) {
   const { request, cancel, busy, selectReport } = useWorkspace()
+  const [ignoreDrilldown, setIgnoreDrilldown] = useState(false)
   const [market, setMarket] = useState<{ key: string; value: unknown }>()
   const [report, setReport] = useState<unknown>(), [saved, setSaved] = useState<unknown>()
   const [browse, setBrowse] = useState<{ key: string; value: unknown }>()
@@ -39,7 +40,8 @@ export default function Strategy({ visible }: { visible: boolean }) {
       setContextValues(next)
       return
     }
-    cancel('stored-evidence'); cancel('browsing-chain'); cancel('/analyses'); cancel('/baselines')
+    setIgnoreDrilldown(true)
+    cancel('ranking-evidence'); cancel('stored-evidence'); cancel('browsing-chain'); cancel('/analyses'); cancel('/baselines')
     setContextValues(next.underlying.trim().toUpperCase() !== underlying ? { ...next, expiry: '' } : next)
     setMarket(undefined); setBrowse(undefined); setReport(undefined); setSaved(undefined)
     setValues(previous => ({ ...previous, stock_contract_id: '', call_contract_id: '', put_contract_id: '', holding_row_id: '' }))
@@ -54,11 +56,12 @@ export default function Strategy({ visible }: { visible: boolean }) {
   }, [request])
 
   const pinned = Boolean(evidence.evidence_id)
+  const useDrilldown = Boolean(drilldown && !ignoreDrilldown)
   useEffect(() => {
-    if (!visible || !underlying || pinned || (expiry && !/^\d{4}-\d{2}-\d{2}$/.test(expiry))) return
+    if (useDrilldown || !visible || !underlying || pinned || (expiry && !/^\d{4}-\d{2}-\d{2}$/.test(expiry))) return
     const timer = setTimeout(() => void loadEvidence(underlying, expiry, contextKey), 350)
     return () => { clearTimeout(timer); cancel('stored-evidence') }
-  }, [cancel, contextKey, expiry, loadEvidence, pinned, underlying, visible])
+  }, [cancel, contextKey, expiry, loadEvidence, pinned, underlying, useDrilldown, visible])
 
   useEffect(() => {
     if (!visible) return
@@ -103,6 +106,25 @@ export default function Strategy({ visible }: { visible: boolean }) {
       cancel('browsing-chain')
     }
   }, [browseKey, cancel, request, selectedExpiry, underlying, visible])
+
+  useEffect(() => {
+    if (!visible || !useDrilldown || pinned || !drilldown) return
+    const { run, opportunity } = drilldown
+    const timer = setTimeout(async () => {
+      const data = object(await request(`/strategies/covered_call/runs/${run}/opportunities/${opportunity}/evidence`,
+        'POST', undefined, 'ranking-evidence'))
+      const snapshot = object(data.evidence)
+      if (!snapshot.evidence_id) return
+      const next = { underlying: String(data.underlying), expiry: String(data.expiry) }
+      const legs = rows(snapshot.contracts)
+      setContextValues(next)
+      setMarket({ key: JSON.stringify([next.underlying, next.expiry]), value: snapshot })
+      setValues(previous => ({ ...previous, quantity: String(data.quantity),
+        stock_contract_id: String(legs.find(leg => leg.kind === 'equity')?.instrument_id ?? ''),
+        call_contract_id: String(legs.find(leg => leg.kind === 'call')?.instrument_id ?? '') }))
+    }, 0)
+    return () => { clearTimeout(timer); cancel('ranking-evidence') }
+  }, [cancel, drilldown, pinned, request, useDrilldown, visible])
 
   const newer = Date.parse(String(latest.latest_quote_at)) > Date.parse(String(evidence.observed_at))
   const contractChoices = (kind: string) => contracts.filter(c => c.kind === kind).map(c => ({ value: String(c.instrument_id), label: `${c.instrument_id} · ${text(c.symbol)} · ${text(c.strike)} · ${text(c.expiry)} · identity ${text(c.identity_verified)}` }))

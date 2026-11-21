@@ -22,15 +22,15 @@ Mark a task only after its acceptance check passes. Track implementation and liv
 - [x] 11 Publish committed refresh notifications via the existing WebSocket with a 15-second polling fallback. Verify reconnect convergence.
 - [x] 12 Show quote time, source, coverage and live, partial, stale, closed, sample and unavailable states. Test feed interruption and browser closure.
 
-## Phase 3 — Covered Calls (4/8)
+## Phase 3 — Covered Calls (7/8)
 
 - [x] 13 Add strategy registry, runs and opportunity storage with version, cutoff, counts, legs and metrics. Verify a multileg fixture.
 - [x] 14 Add gross premium yield, simple annualized yield and if-called return. Verify 2.00%, 24.33%, 7.00% and expiry-day null annualization.
 - [x] 15 Use session-effective published MWPL status. Flag invalid quotes and spread over 15%. Verify default exclusions and exact boundaries.
 - [x] 16 Publish completed runs atomically, order by input cutoff and stable ID and pin pagination. Verify concurrency and interrupted writes.
-- [ ] 17 Provide registry, filterable and sortable yields and account-scoped positions endpoints. Verify deterministic order.
-- [ ] 18 Add Strategies → Covered Calls → Yields and existing-analysis drill-down. Verify ranking, sorting and return navigation.
-- [ ] 19 Show separate paper and broker positions using effective lot sizes and no duplicate share allocation. Verify uncovered quantities.
+- [x] 17 Provide registry, filterable and sortable yields and account-scoped positions endpoints. Verify deterministic order.
+- [x] 18 Add Strategies → Covered Calls → Yields and existing-analysis drill-down. Verify ranking, sorting and return navigation.
+- [x] 19 Show separate paper and broker positions using effective lot sizes and no duplicate share allocation. Verify uncovered quantities.
 - [ ] 20 Verify full strategy workflow against saved quotes and paper/broker records. Show market and portfolio freshness independently.
 
 ## Phase 4 — MCP and hosted release (0/4)

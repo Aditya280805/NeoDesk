@@ -342,3 +342,38 @@ test('automatic market reads pin evidence and retain the analysis across two new
   assert.equal(requests.at(-1).body.expiry, '2026-12-29')
   assert.equal(fields().props.values.opening_fees_inr, '12')
 })
+
+
+test('a saved Covered Call link opens the exact run evidence and preselects both legs', async () => {
+  const h = hookHarness(), requests = [], timers = []
+  const run = '00000000-0000-4000-8000-000000000014'
+  const opportunity = '00000000-0000-4000-8000-000000000018'
+  const request = async (url, method) => {
+    requests.push({ url, method })
+    return { underlying: 'RELIANCE', expiry: '2026-12-29', quantity: 50,
+      evidence: { evidence_id: 'ranked', observed_at: '2026-11-23T04:00:00Z', contracts: [
+        { instrument_id: 'nse_cm|1', kind: 'equity' },
+        { instrument_id: 'nse_fo|2', kind: 'call', expiry: '2026-12-29' },
+      ] } }
+  }
+  const Strategy = load('components/options-platform/Strategy.tsx', {
+    react: h.react,
+    './Workspace': { useWorkspace: () => ({ request, cancel() {}, busy: false, selectReport() {} }) },
+    '@/lib/optionsPlatform': helpers(),
+  }, { setTimeout(fn) { return timers.push(fn) }, clearTimeout() {} }).default
+  const render = () => h.render(Strategy, { visible: true, drilldown: { run, opportunity } })
+  render()
+  h.effect(0)
+  assert.equal(timers.length, 0)
+  h.effect(2)
+  await timers.shift()()
+  assert.deepEqual(requests, [{
+    url: '/strategies/covered_call/runs/' + run + '/opportunities/' + opportunity + '/evidence',
+    method: 'POST',
+  }])
+  const fields = find(render(), node => node.props.specs?.some(spec => spec.key === 'quantity'))
+  assert.equal(fields.props.values.stock_contract_id, 'nse_cm|1')
+  assert.equal(fields.props.values.call_contract_id, 'nse_fo|2')
+  assert.equal(fields.props.values.quantity, '50')
+  assert.ok(find(render(), node => node.props.value?.evidence_id === 'ranked'))
+})

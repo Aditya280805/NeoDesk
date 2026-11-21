@@ -28,7 +28,7 @@ def run_covered_call(dsn, session_date, expiry_session_close, max_age):
                 return None
             ban = load_ban_report(db, session_date)
             rows = db.execute("""
-                SELECT i.*, q.order_at, q.payload, q.source AS quote_source
+                SELECT i.*, q.order_at, q.observed_at, q.payload, q.source AS quote_source
                 FROM fno.instruments i LEFT JOIN fno.quotes_latest q
                   ON q.instrument_id=i.id AND q.order_at <= %s
                 WHERE i.active AND (i.kind='EQUITY' OR i.option_type='CE')
