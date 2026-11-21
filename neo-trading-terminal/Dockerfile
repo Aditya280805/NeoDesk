@@ -12,6 +12,7 @@ COPY backend/requirements.txt backend/requirements.lock ./
 RUN pip install --no-cache-dir -r requirements.txt -c requirements.lock
 COPY backend/app ./app
 COPY backend/evals ./evals
+COPY docs/live-fno/nse-calendar-2026.json /app/nse-calendar.json
 COPY mcp.json /app/mcp.json
 COPY --from=frontend /build/out /app/frontend/out
 EXPOSE 10000

@@ -133,3 +133,33 @@ def test_saved_quote_health_reports_interruption_and_close():
         assert closed["last_quote_received_at"] == details["last_quote_received_at"]
         health(db, "unavailable", {"reason": "missing_consumer_key"})
         assert api.get(f"{PREFIX}/status").json()["state"] == "unavailable"
+
+
+def test_release_flag_rolls_back_all_stored_paths_without_accessing_database():
+    from app.terminal.routers.options_agent import options_agent_router
+
+    app = FastAPI()
+    app.include_router(options_agent_router)
+    app.include_router(options_platform_router)
+    app.state.config = SimpleNamespace(database_url=SecretStr("unused"), fno_dashboard_enabled=False)
+    calls = []
+
+    async def old_snapshot(owner, context):
+        calls.append(owner)
+        return {"source": "legacy", "underlying": context.underlying}
+
+    app.state.options_platform_service = SimpleNamespace(market_snapshot=old_snapshot)
+
+    @app.middleware("http")
+    async def owner(request, call_next):
+        request.state.user = {"id": 7}
+        return await call_next(request)
+
+    api = TestClient(app)
+    for path in (f"{PREFIX}/status", f"{PREFIX}/expiries?underlying=TEST",
+                 "/api/options-platform/strategies", "/api/options-platform/strategies/covered_call/yields"):
+        assert api.get(path).status_code == 404
+    assert api.post("/api/options-agent/covered-call-rankings/chat", json={"message": "Highest yield?"}).status_code == 404
+    legacy = api.post("/api/options-platform/market-snapshot", json={"underlying": "TEST"})
+    assert legacy.status_code == 200 and legacy.json()["source"] == "legacy"
+    assert calls == [7]

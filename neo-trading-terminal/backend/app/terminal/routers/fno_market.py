@@ -14,9 +14,16 @@ router = APIRouter(prefix="/market")
 Underlying = Annotated[str, Query(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.&-]+$")]
 
 
+def require_fno_dashboard(config):
+    if not getattr(config, "fno_dashboard_enabled", True):
+        raise HTTPException(404, "Stored F&O dashboard is disabled.")
+
+
 def market_reader(request: Request):
     get_user_id(request)
-    dsn = request.app.state.config.database_url
+    config = request.app.state.config
+    require_fno_dashboard(config)
+    dsn = config.database_url
     if dsn is None:
         raise HTTPException(503, "Stored market data is unavailable.")
     return FnoReadService(dsn.get_secret_value())
@@ -37,6 +44,7 @@ def read(response, action, *args):
 def status(request: Request, response: Response):
     get_user_id(request)
     config = request.app.state.config
+    require_fno_dashboard(config)
     if config.database_url is None and getattr(config, "market_data_source", None) == "sample":
         response.headers["Cache-Control"] = "no-store"
         return {"state": "sample", "source": "sample", "session_state": "unknown",

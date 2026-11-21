@@ -82,3 +82,12 @@ All 95 frontend tests, lint and production build passed. Next.js continued to em
 
 Use the normal options chat scopes for chain and portfolio analysis. Ranking chat works with saved market runs and the existing private MCP listener. Resume with Task 20 live verification or Task 23 when requested. The Monday Task 07 reminder remains scheduled.
 Verification: 28 focused backend tests, 95 frontend tests, lint and the production build passed. The installed Next.js version emitted its existing advisory.
+
+## Tasks 23–24 prepared locally · 2026-11-21 IST
+
+- 23 implementation ready. The opt-in Render Blueprint stages a separate web service, a single collector worker and a private paid PostgreSQL instance. It includes a pre-deploy migration and separate reader and collector roles. The worker supports cold idle staging and opt-in daily or expired-session login renewal. Local checks verified the Blueprint structure, session retry behavior, and a PostgreSQL restore into a separate scratch cluster. Render provisioning, authorization and managed recovery verification remain pending.
+- 24 implementation ready. The production Blueprint defaults FNO_DASHBOARD_ENABLED to false. Local tests confirmed that switching it off hides and rejects stored F&O features and restores the legacy evidence form and endpoint. The hosted rollout and mentor session remain pending Tasks 07, 20 and 23.
+
+Progress remains 20/24. Resume hosted work using HOSTED-RELEASE.md. This workstation has no Render API access or configured collector credentials. Provider terms and actual Task 07 retention measurements are still pending. The Monday reminder remains scheduled.
+
+Local evidence: 46 focused backend tests and 96 frontend tests passed. Lint and the production build passed on retry. Next.js emitted its existing advisory. Separate process smoke tests verified two idle worker starts and new heartbeats. A cold backup of a disposable PostgreSQL cluster was restored at a distinct local port and retained the fixture run and collector status. Production defaults off even when deployed outside the existing Blueprint.

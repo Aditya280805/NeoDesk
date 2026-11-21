@@ -37,6 +37,6 @@ Mark a task only after its acceptance check passes. Track implementation and liv
 
 - [x] 21 Add the private read-only options MCP ranking tool. Verify API and MCP parity for the same run.
 - [x] 22 Test agent answers for yields, stale and partial data, and empty results. Verify one ranked query.
-- [ ] 23 Stage always-on collector and private PostgreSQL for Render, confirm provider terms and verify restart, restore and expired sessions.
-- [ ] 24 Roll out behind a flag, verify rollback and record the hosted mentor demo with run IDs, coverage, positions and MCP parity.
+- [ ] 23 Stage always-on collector and private PostgreSQL for Render, confirm provider terms and verify restart, restore and expired sessions. Local preparation verified, hosted checks pending.
+- [ ] 24 Roll out behind a flag, verify rollback and record the hosted mentor demo with run IDs, coverage, positions and MCP parity. Local rollback verified, hosted checks pending.
 

@@ -377,3 +377,31 @@ test('a saved Covered Call link opens the exact run evidence and preselects both
   assert.equal(fields.props.values.quantity, '50')
   assert.ok(find(render(), node => node.props.value?.evidence_id === 'ranked'))
 })
+
+
+test('release rollback restores manual broker evidence and skips stored requests', async () => {
+  const h = hookHarness(), requests = []
+  const Strategy = load('components/options-platform/Strategy.tsx', {
+    react: h.react,
+    './Workspace': { useWorkspace: () => ({
+      request: async (path, method, body) => {
+        requests.push({ path, method, body })
+        return { evidence_id: 'legacy', contracts: [] }
+      },
+      cancel() {}, busy: false, selectReport() {},
+    }) },
+    '@/lib/optionsPlatform': helpers(),
+  }).default
+  const render = () => h.render(Strategy, { visible: true, storedEnabled: false })
+  render()
+  h.effect(0)
+  h.effect(1)
+  h.effect(2)
+  assert.equal(requests.length, 0)
+  find(render(), n => n.props.action === 'Fetch market evidence').props.onSubmit()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(requests[0].path, '/market-snapshot')
+  assert.equal(requests[0].method, 'POST')
+  assert.equal(requests[0].body.exchange, 'nse_fo')
+  assert.ok(find(render(), n => n.props.value?.evidence_id === 'legacy'))
+})

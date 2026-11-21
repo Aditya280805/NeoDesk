@@ -13,6 +13,7 @@ from time import monotonic
 from urllib.parse import urlparse
 
 import httpx
+import pyotp
 import structlog
 from neo_api_client import NeoAPI
 from neo_api_client.exceptions import ApiException
@@ -188,15 +189,45 @@ def report(rows, selected, quotes, now, max_age=FRESHNESS):
                 last_quote_received_at=last.isoformat() if last else None)
 
 
+class ServiceLogin:
+    def __init__(self, mobile, ucc, secret, mpin):
+        if not mobile.strip() or not ucc.strip() or not secret.strip() or len(mpin) != 6 or not mpin.isascii() or not mpin.isdigit():
+            raise ValueError("Incomplete collector login settings")
+        self.mobile, self.ucc, self.mpin = mobile, ucc, mpin
+        self.totp = pyotp.TOTP(secret)
+        self.totp.now()
+        self.session_date = None
+        self.retry_at = 0
+
+    def invalidate(self):
+        self.session_date = None
+
+    def ensure(self, sdk, today):
+        if self.session_date == today:
+            return
+        if monotonic() < self.retry_at:
+            raise AuthenticationError("Collector login is waiting to retry")
+        self.retry_at = monotonic() + 60
+        try:
+            validate_login(sdk.totp_login(mobile_number=self.mobile, ucc=self.ucc,
+                                           totp=self.totp.now()), "View")
+            validate_login(sdk.totp_validate(mpin=self.mpin), "Trade")
+        except Exception:
+            self.retry_at = monotonic() + 300
+            raise AuthenticationError("Collector session could not be renewed") from None
+        self.session_date = today
+
+
 class Collector:
     def __init__(self, db, sdk, calendar, entitlement, rest_interval, max_age=FRESHNESS, *,
-                 ranking_dsn=None, rest_quantity_unit=None, stream_quantity_unit=None):
+                 ranking_dsn=None, rest_quantity_unit=None, stream_quantity_unit=None, service_login=None):
         self.db, self.sdk, self.calendar = db, sdk, calendar
         self.entitlement, self.rest_interval = entitlement, rest_interval
         self.max_age = max_age
         self.ranking_dsn = ranking_dsn
         self.rest_quantity_unit = rest_quantity_unit
         self.stream_quantity_unit = stream_quantity_unit
+        self.service_login = service_login
         self.feed = None
         self.consumer = None
         self.selected, self.pending, self.due = {}, {}, {}
@@ -261,6 +292,8 @@ class Collector:
         if self.stream_disconnected:
             await self.close_feed()
         if self.feed is None:
+            if self.service_login:
+                await asyncio.to_thread(self.service_login.ensure, self.sdk, datetime.now(IST).date())
             self.feed = self.sdk.create_websocket(max_reconnect_attempts=0, max_connect_retries=0)
             self.feed.on_disconnect = self.on_disconnect
             await self.feed.connect()
@@ -315,6 +348,8 @@ class Collector:
                         await self.rebalance(target)
                         self.stream_error = None
                     except AuthenticationError:
+                        if self.service_login:
+                            self.service_login.invalidate()
                         self.stream_error = "stream_authentication"
                         await self.close_feed()
                     except Exception:
@@ -419,8 +454,11 @@ class Collector:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--calendar", type=Path, required=True)
-    parser.add_argument("--login", action="store_true", help="Prompt securely for Kotak TOTP and MPIN")
+    login = parser.add_mutually_exclusive_group()
+    login.add_argument("--login", action="store_true", help="Prompt securely for Kotak TOTP and MPIN")
+    login.add_argument("--service-login", action="store_true", help="Use the worker's authorized Kotak credentials")
     parser.add_argument("--once", action="store_true", help="Exit at the end of the next collected session")
+    parser.add_argument("--idle", action="store_true", help="Report that market collection is disabled")
     parser.add_argument("--stream-budget", type=int, default=0)
     parser.add_argument("--rest-interval", type=float, default=2)
     parser.add_argument("--freshness-seconds", type=int, default=120)
@@ -436,8 +474,8 @@ def main():
         parser.error("Depth quantity units must be units or lots")
     if args.freshness_seconds <= 0:
         parser.error("Freshness must be positive")
-    if args.stream_budget and not args.login:
-        parser.error("Streaming requires --login")
+    if args.stream_budget and not (args.login or args.service_login):
+        parser.error("Streaming requires --login or --service-login")
     calendar = SessionCalendar(json.loads(args.calendar.read_text(encoding="utf-8")))
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -448,10 +486,26 @@ def main():
         if not db.execute("SELECT pg_try_advisory_lock(%s) AS acquired",
                           (COLLECTOR_LOCK,)).fetchone()["acquired"]:
             raise SystemExit("Another F&O collector holds the database lock")
+        if args.idle:
+            from time import sleep
+            try:
+                while True:
+                    health(db, "unavailable", {"reason": "collection_disabled"})
+                    sleep(30)
+            except KeyboardInterrupt:
+                return
         key = os.environ.get("FNO_KOTAK_CONSUMER_KEY")
         if not key:
             health(db, "unavailable", {"reason": "missing_consumer_key"})
             raise SystemExit("Set FNO_KOTAK_CONSUMER_KEY")
+        service = None
+        if args.service_login and args.stream_budget:
+            try:
+                service = ServiceLogin(os.environ["FNO_KOTAK_MOBILE"], os.environ["FNO_KOTAK_UCC"],
+                                       os.environ["FNO_KOTAK_TOTP_SECRET"], os.environ["FNO_KOTAK_MPIN"])
+            except Exception:
+                health(db, "unavailable", {"reason": "collector_credentials_invalid"})
+                raise SystemExit("Set the worker's collector authentication credentials.") from None
         sdk = NeoAPI(consumer_key=key, environment="prod", timeout=10.0)
         try:
             if args.login:
@@ -467,7 +521,7 @@ def main():
             collector = Collector(db, sdk, calendar, args.stream_budget, args.rest_interval,
                                   timedelta(seconds=args.freshness_seconds), ranking_dsn=dsn,
                                   rest_quantity_unit=args.rest_depth_quantity_unit,
-                                  stream_quantity_unit=args.stream_depth_quantity_unit)
+                                  stream_quantity_unit=args.stream_depth_quantity_unit, service_login=service)
             try:
                 asyncio.run(collector.run(once=args.once))
             except KeyboardInterrupt:

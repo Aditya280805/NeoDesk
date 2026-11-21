@@ -129,3 +129,4 @@ websocket-client==1.9.2
 websockets==17.3
 psycopg==3.3.9
 psycopg-binary==3.3.9
+pyotp==2.10.0

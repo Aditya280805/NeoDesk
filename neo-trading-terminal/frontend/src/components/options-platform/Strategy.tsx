@@ -18,14 +18,16 @@ function marketTime(value: unknown) {
 
 export const costKeys = ['opening_fees_inr', 'expiry_fees_inr', 'stock_slippage_per_unit', 'call_slippage_per_unit', 'put_slippage_per_unit']
 export const costs = (v: Fields) => Object.fromEntries(costKeys.map(k => [k, moneyText(v[k] ?? '', true)]))
-export default function Strategy({ visible, drilldown }: { visible: boolean; drilldown?: { run: string; opportunity: string } }) {
+export default function Strategy({ visible, drilldown, storedEnabled = true }: {
+  visible: boolean; drilldown?: { run: string; opportunity: string }; storedEnabled?: boolean
+}) {
   const { request, cancel, busy, selectReport } = useWorkspace()
   const [ignoreDrilldown, setIgnoreDrilldown] = useState(false)
   const [market, setMarket] = useState<{ key: string; value: unknown }>()
   const [report, setReport] = useState<unknown>(), [saved, setSaved] = useState<unknown>()
   const [browse, setBrowse] = useState<{ key: string; value: unknown }>()
   const [portfolio, setPortfolio] = useState<unknown>(), [localError, setLocalError] = useState('')
-  const [context, setContextValues] = useState<Fields>({ underlying: 'NIFTY', expiry: '' })
+  const [context, setContextValues] = useState<Fields>({ underlying: 'NIFTY', expiry: '', exchange: 'nse_fo' })
   const [v, setValues] = useState<Fields>({ mode: 'hypothetical', kind: 'covered_call', quantity: '', quote_max_age_seconds: '120', name: '' })
   const underlying = context.underlying.trim().toUpperCase()
   const expiry = context.expiry
@@ -36,7 +38,7 @@ export default function Strategy({ visible, drilldown }: { visible: boolean; dri
   const browseKey = JSON.stringify([underlying, selectedExpiry])
   const latest = object(browse?.key === browseKey ? browse.value : undefined)
   const setContext = (next: Fields) => {
-    if (next.underlying.trim().toUpperCase() === underlying && next.expiry === expiry) {
+    if (next.underlying.trim().toUpperCase() === underlying && next.expiry === expiry && next.exchange === context.exchange) {
       setContextValues(next)
       return
     }
@@ -58,13 +60,13 @@ export default function Strategy({ visible, drilldown }: { visible: boolean; dri
   const pinned = Boolean(evidence.evidence_id)
   const useDrilldown = Boolean(drilldown && !ignoreDrilldown)
   useEffect(() => {
-    if (useDrilldown || !visible || !underlying || pinned || (expiry && !/^\d{4}-\d{2}-\d{2}$/.test(expiry))) return
+    if (!storedEnabled || useDrilldown || !visible || !underlying || pinned || (expiry && !/^\d{4}-\d{2}-\d{2}$/.test(expiry))) return
     const timer = setTimeout(() => void loadEvidence(underlying, expiry, contextKey), 350)
     return () => { clearTimeout(timer); cancel('stored-evidence') }
-  }, [cancel, contextKey, expiry, loadEvidence, pinned, underlying, useDrilldown, visible])
+  }, [cancel, contextKey, expiry, loadEvidence, pinned, storedEnabled, underlying, useDrilldown, visible])
 
   useEffect(() => {
-    if (!visible) return
+    if (!storedEnabled || !visible) return
     const query = new URLSearchParams({ underlying, expiry: selectedExpiry })
     const path = selectedExpiry ? `/market/chain?${query}` : '/market/status'
     let running = false
@@ -105,10 +107,10 @@ export default function Strategy({ visible, drilldown }: { visible: boolean; dri
       window.removeEventListener('neodesk:fno-refresh', onRefresh)
       cancel('browsing-chain')
     }
-  }, [browseKey, cancel, request, selectedExpiry, underlying, visible])
+  }, [browseKey, cancel, request, selectedExpiry, storedEnabled, underlying, visible])
 
   useEffect(() => {
-    if (!visible || !useDrilldown || pinned || !drilldown) return
+    if (!storedEnabled || !visible || !useDrilldown || pinned || !drilldown) return
     const { run, opportunity } = drilldown
     const timer = setTimeout(async () => {
       const data = object(await request(`/strategies/covered_call/runs/${run}/opportunities/${opportunity}/evidence`,
@@ -124,7 +126,7 @@ export default function Strategy({ visible, drilldown }: { visible: boolean; dri
         call_contract_id: String(legs.find(leg => leg.kind === 'call')?.instrument_id ?? '') }))
     }, 0)
     return () => { clearTimeout(timer); cancel('ranking-evidence') }
-  }, [cancel, drilldown, pinned, request, useDrilldown, visible])
+  }, [cancel, drilldown, pinned, request, storedEnabled, useDrilldown, visible])
 
   const newer = Date.parse(String(latest.latest_quote_at)) > Date.parse(String(evidence.observed_at))
   const contractChoices = (kind: string) => contracts.filter(c => c.kind === kind).map(c => ({ value: String(c.instrument_id), label: `${c.instrument_id} · ${text(c.symbol)} · ${text(c.strike)} · ${text(c.expiry)} · identity ${text(c.identity_verified)}` }))
@@ -136,7 +138,23 @@ export default function Strategy({ visible, drilldown }: { visible: boolean; dri
       if (data !== undefined) { setReport(data); setSaved(undefined) }
     } catch (e) { setLocalError((e as Error).message) }
   }
-  return <><section className="op-panel"><h2>NSE market evidence</h2>
+  async function loadLegacyEvidence() {
+    const data = await request('/market-snapshot', 'POST',
+      { underlying, exchange: context.exchange || 'nse_fo', expiry: expiry || null }, 'stored-evidence')
+    if (data !== undefined) {
+      setMarket({ key: contextKey, value: data })
+      setReport(undefined); setSaved(undefined)
+    }
+  }
+  return <>{!storedEnabled ? <ActionForm title="Broker market evidence" action="Fetch market evidence"
+    onSubmit={() => void loadLegacyEvidence()} disabled={busy}>
+    <InputFields values={context} onChange={setContext} specs={[
+      { key: 'underlying', label: 'Underlying' },
+      { key: 'exchange', label: 'Exchange', options: choices('nse_fo', 'bse_fo') },
+      { key: 'expiry', label: 'Expiry', optional: true },
+    ]} />
+    <Evidence value={pinned ? evidence : 'No server evidence selected'} />
+  </ActionForm> : <section className="op-panel"><h2>NSE market evidence</h2>
     <InputFields values={context} onChange={setContext} specs={[{ key: 'underlying', label: 'Underlying' }, { key: 'expiry', label: 'Expiry', optional: true, hint: 'YYYY-MM-DD. Leave blank for the nearest expiry.' }]} />
     {!pinned && <p>No server evidence selected.</p>}
     <p aria-live="polite">
@@ -148,8 +166,8 @@ export default function Strategy({ visible, drilldown }: { visible: boolean; dri
     {pinned && <p>Analysis evidence as of <time dateTime={String(evidence.observed_at)}>{marketTime(evidence.observed_at)}</time>.</p>}
     {newer && <button type="button" disabled={busy} onClick={() => { cancel('/analyses'); cancel('/baselines'); void loadEvidence(underlying, selectedExpiry, contextKey) }}>Use latest prices</button>}
     {pinned && <details><summary>Selected evidence</summary><Evidence value={evidence} /></details>}
-  </section>
-  {Array.isArray(latest.contracts) && <section className="op-panel"><h2>Latest option chain</h2>
+  </section>}
+  {storedEnabled && Array.isArray(latest.contracts) && <section className="op-panel"><h2>Latest option chain</h2>
     {object(latest.equity_quote).price != null && <p>Underlying last price ₹{text(object(latest.equity_quote).price)}</p>}
     <table><thead><tr><th>Contract</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Source</th><th>Quote time</th><th>Freshness</th></tr></thead>
       <tbody>{rows(latest.contracts).map(row => {

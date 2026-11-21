@@ -1,0 +1,72 @@
+# Opt-in Blueprint. Keep separate from the production render.yaml.
+services:
+  - type: web
+    name: neodesk-fno-staging
+    runtime: docker
+    region: singapore
+    plan: 0.5c-512mb
+    rootDir: neo-trading-terminal
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    numInstances: 1
+    disk:
+      name: neodesk-fno-staging-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATA_DIR
+        value: /var/data
+      - key: APP_PASSWORD
+        generateValue: true
+      - key: FNO_DASHBOARD_ENABLED
+        value: "true"
+      - key: MARKET_DATA_SOURCE
+        value: sample
+      - key: LIVE_TRADING_ENABLED
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+
+  - type: worker
+    name: neodesk-fno-collector-staging
+    runtime: docker
+    region: singapore
+    plan: 0.5c-512mb
+    rootDir: neo-trading-terminal
+    dockerfilePath: ./Dockerfile
+    numInstances: 1
+    preDeployCommand: DATABASE_URL="$FNO_MIGRATION_DATABASE_URL" python -m app.terminal.fno_store --configure-roles
+    dockerCommand: >-
+      sh -c 'unset FNO_MIGRATION_DATABASE_URL FNO_READER_PASSWORD FNO_COLLECTOR_PASSWORD;
+      if [ "${FNO_COLLECTION_ENABLED:-false}" = true ]; then
+        exec python -m app.terminal.fno_collector --calendar "${FNO_CALENDAR_PATH}" --service-login
+        --stream-budget "${FNO_STREAM_BUDGET:-0}" --rest-interval "${FNO_REST_INTERVAL:-5}";
+      else
+        exec python -m app.terminal.fno_collector --calendar "${FNO_CALENDAR_PATH}" --idle;
+      fi'
+    envVars:
+      - key: FNO_MIGRATION_DATABASE_URL
+        fromDatabase:
+          name: neodesk-fno-staging-db
+          property: connectionString
+      - key: FNO_READER_PASSWORD
+        sync: false
+      - key: FNO_COLLECTOR_PASSWORD
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: FNO_CALENDAR_PATH
+        value: /app/nse-calendar.json
+      - key: FNO_COLLECTION_ENABLED
+        sync: false
+
+databases:
+  - name: neodesk-fno-staging-db
+    databaseName: neodesk
+    user: neodesk_admin
+    region: singapore
+    plan: 0.5c-1g
+    postgresMajorVersion: "18"
+    ipAllowList: []

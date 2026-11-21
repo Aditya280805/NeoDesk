@@ -108,3 +108,44 @@ def test_report_separates_priority_from_universe_coverage():
     result = report(rows, {"s", "c1"}, quotes, now)["coverage"]
     assert result["priority"] == {"eligible_calls": 1, "fresh_two_sided": 1}
     assert result["universe"] == {"eligible_calls": 2, "fresh_two_sided": 1}
+
+
+def test_service_login_renews_expired_session_and_backs_off(monkeypatch):
+    from datetime import date
+    from types import SimpleNamespace
+    import pytest
+
+    from app.terminal import fno_collector
+
+    stamp = [100.0]
+    monkeypatch.setattr(fno_collector, "monotonic", lambda: stamp[0])
+    login = fno_collector.ServiceLogin("fixtures-only", "FIX", "JBSWY3DPEHPK3PXP", "123456")
+    attempts = []
+    rejected = [False]
+
+    def begin(**kwargs):
+        attempts.append("login")
+        return {"data": {"status": "success", "kType": "View"}}
+
+    def validate(**kwargs):
+        attempts.append("validate")
+        return {"data": {"status": "failed" if rejected[0] else "success", "kType": "Trade"}}
+
+    sdk = SimpleNamespace(totp_login=begin, totp_validate=validate)
+    day = date(2026, 11, 23)
+    login.ensure(sdk, day)
+    login.ensure(sdk, day)
+    assert attempts == ["login", "validate"]
+    stamp[0] += 61
+    login.invalidate()
+    rejected[0] = True
+    with pytest.raises(fno_collector.AuthenticationError):
+        login.ensure(sdk, day)
+    stamp[0] += 60
+    with pytest.raises(fno_collector.AuthenticationError):
+        login.ensure(sdk, day)
+    assert attempts.count("login") == 2
+    stamp[0] += 241
+    rejected[0] = False
+    login.ensure(sdk, day)
+    assert attempts.count("login") == 3 and login.session_date == day

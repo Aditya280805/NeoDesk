@@ -24,3 +24,4 @@ PyPortfolioOpt==1.5.6
 scipy==1.16.3
 pandas==2.3.3
 psycopg[binary]==3.3.9
+pyotp==2.10.0

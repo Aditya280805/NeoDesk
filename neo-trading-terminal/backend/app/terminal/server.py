@@ -126,7 +126,7 @@ def create_app(config: Settings):
             task=asyncio.create_task(match_loop())
             sfeed_task=asyncio.create_task(sfeed_loop())
             tasks = [task, sfeed_task]
-            if config.database_url:
+            if config.database_url and config.fno_dashboard_enabled:
                 from app.websocket.fno_refresh import relay_fno_refresh
                 tasks.append(asyncio.create_task(relay_fno_refresh(config.database_url.get_secret_value(), manager)))
             try:
@@ -328,6 +328,7 @@ def create_app(config: Settings):
         return {'mode':'paper','live_trading_enabled':config.live_trading_enabled,'market_data_source':sess.source,
                 'kotak_api_key_configured':bool(sess.config.kotak_consumer_key),
                 'broker_authenticated':sess.broker.is_authenticated,'catalogue':store.metadata(),
+                'fno_dashboard_enabled':config.fno_dashboard_enabled,
                 'catalogue_sync':sync_status_by_user.get(uid, {'running':False,'error':None}),
                 'paper_starting_balance':config.paper_starting_balance,
                 'market_error':sess.last_error,'orders_stopped':risk_manager.for_user(uid).kill_switch_active}

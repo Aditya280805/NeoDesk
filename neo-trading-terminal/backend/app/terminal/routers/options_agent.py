@@ -26,6 +26,8 @@ options_agent_router.include_router(analytics_imports_router)
 @options_agent_router.post('/covered-call-rankings/chat')
 async def covered_call_rankings(request: Request, body: RankingQuestion):
     owner = get_user_id(request)
+    if not getattr(request.app.state.config, 'fno_dashboard_enabled', True):
+        raise HTTPException(404, 'Stored F&O dashboard is disabled.')
     return await request.app.state.options_agent.covered_call_rankings(owner, body)
 
 

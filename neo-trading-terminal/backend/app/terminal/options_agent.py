@@ -46,7 +46,7 @@ class OptionsAgent:
         self.refresh_active = set()
         self.routing_limiter = RoutingLimiter(self)
         self.refresh_last = {}
-        ranking_db = getattr(config, 'database_url', None)
+        ranking_db = getattr(config, 'database_url', None) if getattr(config, 'fno_dashboard_enabled', True) else None
         self.mcp = OptionsMCP(SnapshotService(market), config.options_mcp_port, portfolio_service=portfolio_service,
                               ranking_dsn=ranking_db.get_secret_value() if ranking_db else None)
         self.ollama_health = None
@@ -87,6 +87,7 @@ class OptionsAgent:
     def status(self):
         provider = provider_settings(self.config)
         return {'configured': provider.configured and self.mcp.ready, 'model_configured': provider.configured,
+                'fno_dashboard_enabled': getattr(self.config, 'fno_dashboard_enabled', True),
                 'analytics_tools_enabled': bool(getattr(self.config,'analytics_tools_enabled',False)),
                 'analytics_composite_enabled': bool(getattr(self.config,'analytics_tools_enabled',False) and getattr(self.config,'analytics_composite_enabled',False)),
                 'analytics_advisory_enabled': bool(getattr(self.config,'analytics_tools_enabled',False) and getattr(self.config,'analytics_advisory_enabled',False)),

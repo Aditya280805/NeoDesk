@@ -181,6 +181,7 @@ type RiskSnapshot = {
   risk_report?: RiskReport
 }
 type AgentStatus = {
+  fno_dashboard_enabled?: boolean
   analytics_tools_enabled?: boolean
   analytics_composite_enabled?: boolean
   configured: boolean
@@ -842,7 +843,7 @@ export default function OptionsChat() {
       <span className="badge"><ShieldCheck size={13} /> READ ONLY</span>
     </div>
 
-    <RankingChat />
+    {status?.fno_dashboard_enabled !== false && <RankingChat />}
     <section className="panel options-chat-controls" aria-label="Options context">
       <div className="toolbar">
         <label>
