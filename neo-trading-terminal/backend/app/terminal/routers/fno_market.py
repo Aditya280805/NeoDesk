@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from app.terminal.fno_read_service import FnoReadService
 from .options_agent import get_user_id
+from ..options_snapshot import OptionsContext
+from ..options_platform_store import PlatformConflictError, PlatformStoreBusyError
 
 router = APIRouter(prefix="/market")
 Underlying = Annotated[str, Query(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.&-]+$")]
@@ -47,3 +49,23 @@ def chain(response: Response, reader: Reader, underlying: Underlying, expiry: da
     if not result["contracts"]:
         raise HTTPException(404, "No active chain for this underlying and expiry.")
     return result
+
+
+@router.post("/evidence")
+def evidence(request: Request, response: Response, reader: Reader, context: OptionsContext):
+    owner = get_user_id(request)
+    if context.exchange != "nse_fo":
+        raise HTTPException(422, "Stored evidence supports NSE F&O.")
+    try:
+        expiry = date.fromisoformat(context.expiry) if context.expiry else None
+        snapshot = read(response, reader.evidence, context.underlying, expiry)
+    except ValueError as error:
+        raise HTTPException(422, "Use an ISO expiry and a chain with at most 500 contracts.") from error
+    if snapshot is None:
+        raise HTTPException(404, "No active stored option chain for this selection.")
+    try:
+        return request.app.state.options_platform_store.save_market_evidence(owner, snapshot)
+    except PlatformStoreBusyError:
+        raise HTTPException(503, "Options storage is busy. Retry shortly.", headers={"Retry-After": "1"}) from None
+    except PlatformConflictError:
+        raise HTTPException(409, "Immutable evidence identity conflicts.") from None

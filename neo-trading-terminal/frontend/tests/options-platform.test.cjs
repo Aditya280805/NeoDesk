@@ -15,7 +15,7 @@ function load(file, overrides = {}, globals = {}) {
     if (name.startsWith('.')) { const target = path.relative(path.join(__dirname, '../src'), path.resolve(path.dirname(filename), name)); return load(target + (target.endsWith('optionsPlatform') ? '.ts' : '.tsx'), overrides, globals) }
     return require(name)
   }
-  vm.runInNewContext(ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, { module: mod, exports: mod.exports, require: localRequire, console, setTimeout, clearTimeout, AbortController, DOMException, process, ...globals }, { filename })
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, { module: mod, exports: mod.exports, require: localRequire, console, setTimeout, clearTimeout, AbortController, DOMException, URLSearchParams, process, ...globals }, { filename })
   return mod.exports
 }
 const helpers = () => load('lib/optionsPlatform.ts', { './api': { apiBase: () => '' } })
@@ -243,4 +243,73 @@ test('rendered complete FIFO and equity forms distinguish user declarations and 
   const Monitoring = load('components/options-platform/Monitoring.tsx', { './Workspace': { useWorkspace: () => ({ request: async () => undefined, busy: false, selectReport() {} }) }, '@/lib/optionsPlatform': helpers() }).default
   const html = renderToStaticMarkup(React.createElement(Monitoring, { visible: false }))
   assert.match(html, /Complete ledger JSON/); assert.match(html, /Never broker-verified/); assert.match(html, /coverage_end/); assert.match(html, /External flow INR \(signed\)/); assert.match(html, /Mark.*fill|mark-versus-selected-fill/)
+})
+
+
+test('automatic market reads pin evidence and retain the analysis across two newer chain updates', async () => {
+  const h = hookHarness(), requests = [], timers = [], intervals = []
+  const evidence = { evidence_id: 'pinned', observed_at: '2026-11-23T04:00:00Z', contracts: [
+    { instrument_id: 'cash', kind: 'equity' },
+    { instrument_id: 'call', kind: 'call', expiry: '2026-12-29' },
+  ] }
+  let chainReads = 0
+  const request = async (url, method, body) => {
+    requests.push({ url, method, body })
+    if (url === '/market/evidence') return evidence
+    if (url.startsWith('/market/chain?')) return {
+      latest_quote_at: '2026-11-23T04:00:0' + (++chainReads) + 'Z',
+      contracts: [], state: 'live', coverage: { eligible: 1, fresh: 1 },
+    }
+    if (url === '/analyses') return { report_id: 'saved-analysis' }
+  }
+  const Strategy = load('components/options-platform/Strategy.tsx', {
+    react: h.react,
+    './Workspace': { useWorkspace: () => ({ request, cancel() {}, busy: false, selectReport() {} }) },
+    '@/lib/optionsPlatform': helpers(),
+  }, {
+    setTimeout(fn) { return timers.push(fn) },
+    clearTimeout() {},
+    setInterval(fn) { return intervals.push(fn) },
+    clearInterval() {},
+  }).default
+  const render = () => h.render(Strategy, { visible: true })
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  render()
+  h.effect(0)
+  timers.shift()()
+  await settle()
+  assert.equal(requests[0].url, '/market/evidence')
+  const fields = () => find(render(), node => node.props.specs?.some(spec => spec.key === 'quantity'))
+  fields().props.onChange({ ...fields().props.values, stock_contract_id: 'cash',
+    call_contract_id: 'call', quantity: '10', opening_fees_inr: '12' })
+  await find(render(), node => node.props.action === 'Analyze selected contracts').props.onSubmit()
+  await settle()
+  render()
+  h.effect(1)
+  timers.shift()()
+  await settle()
+  intervals[0]()
+  await settle()
+  assert.equal(chainReads, 2)
+  assert.equal(requests.filter(entry => entry.url === '/market/evidence').length, 1)
+  assert.equal(requests.find(entry => entry.url === '/analyses').body.evidence_id, 'pinned')
+  assert.equal(fields().props.values.call_contract_id, 'call')
+  assert.equal(fields().props.values.opening_fees_inr, '12')
+  assert.ok(find(render(), node => node.props.value?.report_id === 'saved-analysis'))
+  assert.ok(button(render(), 'Use latest prices'))
+
+  const marketFields = () => find(render(), node => node.props.specs?.some(spec => spec.key === 'underlying'))
+  marketFields().props.onChange({ underlying: 'RELIANCE', expiry: '' })
+  render()
+  h.effect(0)
+  timers.shift()()
+  await settle()
+  assert.equal(requests.at(-1).body.underlying, 'RELIANCE')
+  marketFields().props.onChange({ underlying: 'RELIANCE', expiry: '2026-12-29' })
+  render()
+  h.effect(0)
+  timers.shift()()
+  await settle()
+  assert.equal(requests.at(-1).body.expiry, '2026-12-29')
+  assert.equal(fields().props.values.opening_fees_inr, '12')
 })

@@ -1,6 +1,6 @@
 # Phase 1 checkpoint
 
-Branch: codex/live-fno-phase1. Baseline: 7ef8b60. Progress: 7/24 overall, 6/7 in Phase 1, and 1/5 in Phase 2. [Task tracker](PLAN.md)
+Branch: codex/live-fno-phase1. Baseline: 7ef8b60. Progress: 9/24 overall, 6/7 in Phase 1, and 3/5 in Phase 2. [Task tracker](PLAN.md)
 
 | Task | Verification |
 |---|---|
@@ -28,6 +28,17 @@ Live capture is pending the next NSE market session and a Kotak collector login.
 
 ## Task 08 complete · 2026-11-21 IST
 
-Added authenticated PostgreSQL-backed status, expiries, and chain routes under /api/options-platform/market. The API uses DATABASE_URL with the reader role. PostgreSQL-backed integration tests proved saved chain reads with no broker object or session, missing quote handling, coverage, and authentication. The focused backend run passed 36 tests. Browser integration resumes with Task 09.
+Added authenticated PostgreSQL-backed status, expiries, and chain routes under /api/options-platform/market. The API uses DATABASE_URL with the reader role. PostgreSQL-backed integration tests proved saved chain reads with no broker object or session, missing quote handling, coverage, and authentication. The focused backend run passed 36 tests. Browser integration followed in Tasks 09–10.
 
 Task 07 remains open. The Codex reminder is scheduled once for Monday, November 23, 2026 at 08:50 IST. Keep the live coverage results in SESSION-07.md.
+
+## Tasks 09 and 10 complete · 2026-11-21 IST
+
+Task 09 loads an immutable, owner-scoped snapshot from PostgreSQL when Strategies opens or the NSE underlying or expiry changes. The broker-backed legacy snapshot API still supports its existing callers. Stored evidence preserves observed timestamps and unverified settlement semantics. The existing covered-call analysis works from a stored snapshot and remains theoretical when settlement or other required evidence is unavailable.
+
+Task 10 refreshes the latest chain independently every 15 seconds while Strategies is visible. Snapshot, selected contracts, cost inputs and existing report survive refreshes. Use latest prices explicitly creates a new pinned snapshot for the displayed expiry. Task 11 can add WebSocket signals and reuse the current polling behavior as fallback.
+
+Verification: 67 focused backend tests passed with PostgreSQL. All 94 frontend tests and lint passed. The focused frontend regression verified automatic loading on entry and both context changes, and preservation of the analysis through two chain updates.
+
+Resume at Task 11. Task 07 remains pending live verification.
+The production build passed on retry. Next.js emitted an advisory for the installed version.
