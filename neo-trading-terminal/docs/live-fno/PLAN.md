@@ -33,10 +33,10 @@ Mark a task only after its acceptance check passes. Track implementation and liv
 - [x] 19 Show separate paper and broker positions using effective lot sizes and no duplicate share allocation. Verify uncovered quantities.
 - [ ] 20 Verify full strategy workflow against saved quotes and paper/broker records. Show market and portfolio freshness independently.
 
-## Phase 4 — MCP and hosted release (0/4)
+## Phase 4 — MCP and hosted release (2/4)
 
-- [ ] 21 Add the private read-only options MCP ranking tool. Verify API and MCP parity for the same run.
-- [ ] 22 Test agent answers for yields, stale and partial data, and empty results. Verify one ranked query.
+- [x] 21 Add the private read-only options MCP ranking tool. Verify API and MCP parity for the same run.
+- [x] 22 Test agent answers for yields, stale and partial data, and empty results. Verify one ranked query.
 - [ ] 23 Stage always-on collector and private PostgreSQL for Render, confirm provider terms and verify restart, restore and expired sessions.
 - [ ] 24 Roll out behind a flag, verify rollback and record the hosted mentor demo with run IDs, coverage, positions and MCP parity.
 

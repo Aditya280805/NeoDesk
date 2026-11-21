@@ -99,7 +99,7 @@ function StrategyView({ definition }: { definition: Definition }) {
 function Yields({ strategy, visible }: { strategy: string; visible: boolean }) {
   const [filters, setFilters] = useState<Filters>({ underlying: '', expiry: '', sort: 'gross_premium_yield_pct', flagged: false })
   const [page, setPage] = useState({ offset: 0, run: '', refresh: 0 })
-  const [data, setData] = useState<{ query: string; run: Ranking | null }>()
+  const [data, setData] = useState<{ query: string; run: Ranking | null; state: string }>()
   const [error, setError] = useState<{ query: string; message: string }>()
   const query = new URLSearchParams({ limit: String(pageSize), offset: String(page.offset), sort_by: filters.sort,
     include_flagged: String(filters.flagged) })
@@ -118,7 +118,11 @@ function Yields({ strategy, visible }: { strategy: string; visible: boolean }) {
       if (pending) return
       pending = true
       requests.request(`${path}/${strategy}/yields?${queryString}`).then(result => {
-        if (current) { setData({ query: requestKey, run: (result as { run: Ranking | null }).run }); setError(undefined) }
+        if (current) {
+          const saved = result as { run: Ranking | null; ranking_state: string }
+          setData({ query: requestKey, run: saved.run, state: saved.ranking_state })
+          setError(undefined)
+        }
       }, cause => { if (current) setError({ query: requestKey, message: failure(cause) }) })
         .finally(() => { pending = false })
     }
@@ -149,7 +153,7 @@ function Yields({ strategy, visible }: { strategy: string; visible: boolean }) {
     {!failureMessage && run === undefined && <p role="status">Loading rankings…</p>}
     {run === null && <p>No completed ranking is available yet.</p>}
     {run && <>
-      <p>Run as of {time(run.input_cutoff)} · {String(run.coverage.ranked ?? 0)} ranked · {String(run.coverage.flagged ?? 0)} flagged
+      <p>{label(data?.state ?? 'unavailable')} · Run as of {time(run.input_cutoff)} · {String(run.coverage.ranked ?? 0)} ranked · {String(run.coverage.flagged ?? 0)} flagged
         {' · '}{run.coverage.mwpl_evidence ? 'NSE ban report verified for this run' : 'NSE ban status unavailable'}</p>
       {Object.keys(run.exclusion_counts).length > 0 && <details><summary>Exclusion reasons</summary><ul>
         {Object.entries(run.exclusion_counts).map(([reason, count]) => <li key={reason}>{label(reason)} · {count}</li>)}

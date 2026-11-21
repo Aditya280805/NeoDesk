@@ -119,7 +119,9 @@ def _read_run(db, run_id, strategy_key=None, *, offset=0, limit=None, include_fl
                                   THEN (op.metrics->>%(sort_by)s)::numeric END DESC NULLS LAST,
                              op.metrics->>'call_contract_id', op.id)
             FROM (
-                SELECT o.id, o.underlying, o.expiry, o.metrics, o.flags,
+                SELECT o.id, o.underlying, o.expiry,
+                       CASE WHEN %(summary_only)s THEN o.metrics - 'analysis_quotes' ELSE o.metrics END AS metrics,
+                       o.flags,
                        coalesce(jsonb_agg(jsonb_build_object(
                            'instrument_id', l.instrument_id, 'side', l.side, 'quantity', l.quantity::text
                        ) ORDER BY l.leg_index) FILTER (WHERE l.opportunity_id IS NOT NULL), '[]') AS legs
@@ -135,4 +137,5 @@ def _read_run(db, run_id, strategy_key=None, *, offset=0, limit=None, include_fl
         FROM selected r
         """, dict(run_id=run_id, strategy_key=strategy_key, offset=offset, limit=limit,
                   include_flagged=include_flagged, opportunity_id=opportunity_id,
-                  underlying=underlying, expiry=expiry, sort_by=sort_by)).fetchone()
+                  underlying=underlying, expiry=expiry, sort_by=sort_by,
+                  summary_only=strategy_key is not None and opportunity_id is None)).fetchone()

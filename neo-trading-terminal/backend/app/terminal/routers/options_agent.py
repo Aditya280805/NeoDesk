@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from app.terminal.options_agent import ChatRequest, OptionsContext
 from app.terminal.unified_chat import UnifiedChatRequest, dispatch_unified
 from app.terminal.analytics_contracts import AnalyticsSnapshotRequest
+from app.terminal.fno_ranking_read import RankingQuestion
 
 def get_user_id(request):
     user = getattr(request.state, 'user', None)
@@ -20,6 +21,12 @@ def get_user_id(request):
 options_agent_router = APIRouter(prefix='/api/options-agent')
 from .analytics_imports import router as analytics_imports_router
 options_agent_router.include_router(analytics_imports_router)
+
+
+@options_agent_router.post('/covered-call-rankings/chat')
+async def covered_call_rankings(request: Request, body: RankingQuestion):
+    owner = get_user_id(request)
+    return await request.app.state.options_agent.covered_call_rankings(owner, body)
 
 
 @options_agent_router.post('/unified-chat')

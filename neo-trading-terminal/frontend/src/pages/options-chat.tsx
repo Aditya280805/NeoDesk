@@ -10,6 +10,7 @@ import { PortfolioRiskEnvelope, RiskReport, canPublish } from '@/lib/portfolioRi
 import PortfolioRiskPanel from '@/components/PortfolioRiskPanel'
 import PortfolioRiskSettings from '@/components/PortfolioRiskSettings'
 import AnalyticsChat from '@/components/AnalyticsChat'
+import { PlatformRequests } from '@/lib/optionsPlatform'
 
 function renderInline(text: string): React.ReactNode[] {
   const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|'[^']+'|\b(?:zero active policy breaches|no active policy breaches|0 active policy breaches)\b|\b(?:cannot_assess|cannot assess)\b|\b(?:breached|breach|active breaches)\b|\b(?:passed|pass)\b|\b(?:limit_not_configured|limit not configured)\b|\b(?:put\/call ratio|pcr|call oi|put oi|open interest)\b|\b(?:holdings value|invested value|unrealized p&l|realized p&l|available margin|available cash)\b)/gi
@@ -476,6 +477,70 @@ function validateReply(
   }
 }
 
+function RankingChat() {
+  const [open, setOpen] = useState(false)
+  const [question, setQuestion] = useState('')
+  const [stock, setStock] = useState('')
+  const [expiry, setExpiry] = useState('')
+  const [answer, setAnswer] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const pending = useRef(false)
+  const session = useRef(0)
+  const requests = useRef<PlatformRequests | null>(null)
+  useEffect(() => {
+    const client = new PlatformRequests(undefined, undefined, '/api/options-agent')
+    requests.current = client
+    const expired = () => {
+      session.current++
+      client.invalidate()
+      pending.current = false
+      setBusy(false); setAnswer(''); setError('')
+    }
+    window.addEventListener('neodesk:session-expired', expired)
+    return () => {
+      client.invalidate()
+      requests.current = null
+      window.removeEventListener('neodesk:session-expired', expired)
+    }
+  }, [])
+
+  async function ask(event: FormEvent) {
+    event.preventDefault()
+    if (!question.trim() || pending.current || !requests.current) return
+    const client = requests.current
+    const owner = session.current
+    const current = () => requests.current === client && session.current === owner
+    pending.current = true; setBusy(true); setAnswer(''); setError('')
+    try {
+      const result = await client.request('/covered-call-rankings/chat', 'POST', {
+        message: question.trim(), underlying: stock.trim().toUpperCase() || null, expiry: expiry || null,
+      })
+      if (current()) setAnswer((result as { answer: string }).answer)
+    } catch (cause) {
+      if (current()) setError(failure(cause))
+    } finally {
+      if (current()) { pending.current = false; setBusy(false) }
+    }
+  }
+
+  return <details className="panel padded" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Ask about Covered Call rankings</summary>
+    {open && <form onSubmit={ask}>
+      <div className="toolbar">
+        <label>Stock (optional) <input value={stock} maxLength={64} onChange={e => setStock(e.target.value)} /></label>
+        <label>Expiry (optional) <input type="date" value={expiry} onChange={e => setExpiry(e.target.value)} /></label>
+      </div>
+      <label>Ranking question <input value={question} maxLength={500} required onChange={e => setQuestion(e.target.value)}
+        placeholder="Which covered call has the highest annualized yield?" /></label>
+      <button type="submit" disabled={busy || !question.trim()}>Ask about rankings</button>
+      {busy && <p role="status">Reading saved rankings…</p>}
+      {answer && <p role="status">{answer}</p>}
+      {error && <p role="alert">{error}</p>}
+    </form>}
+  </details>
+}
+
 export default function OptionsChat() {
   const [policyRevision, setPolicyRevision] = useState<number | undefined>(undefined)
   const [mode, setMode] = useState<ChatMode>('chain')
@@ -777,6 +842,7 @@ export default function OptionsChat() {
       <span className="badge"><ShieldCheck size={13} /> READ ONLY</span>
     </div>
 
+    <RankingChat />
     <section className="panel options-chat-controls" aria-label="Options context">
       <div className="toolbar">
         <label>

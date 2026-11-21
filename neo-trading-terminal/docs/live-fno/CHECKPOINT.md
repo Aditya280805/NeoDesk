@@ -1,6 +1,6 @@
 # Phase 1 checkpoint
 
-Branch: codex/live-fno-phase1. Baseline: 7ef8b60. Progress: 18/24 overall, 6/7 in Phase 1, 5/5 in Phase 2, and 7/8 in Phase 3. [Task tracker](PLAN.md)
+Branch: codex/live-fno-phase1. Baseline: 7ef8b60. Progress: 20/24 overall, 6/7 in Phase 1, 5/5 in Phase 2, 7/8 in Phase 3, and 2/4 in Phase 4. [Task tracker](PLAN.md)
 
 | Task | Verification |
 |---|---|
@@ -73,3 +73,12 @@ Task 20 remains open for live verification. After Task 07 records valid Kotak co
 
 Backend verification: 105 tests passed across strategy and market APIs, PostgreSQL storage, calculation, and existing strategy workflows. Frontend verification covers the pinned drill-down and preselected legs.
 All 95 frontend tests, lint and production build passed. Next.js continued to emit its advisory for the installed version.
+
+## Tasks 20–22 · 2026-11-21 IST
+
+- 20 remains open. Re-ran the saved-data verification. The local live database had zero quotes and zero completed runs, and there was no session capture log. NSE was closed on Saturday. Follow the existing live reconciliation steps once Task 07 produces a real run and the broker account is authenticated.
+- 21 complete. The options specialist's private ranking capability exposes one read-only query_ranked_strategy_opportunities tool. The captured filters cannot be changed through MCP, and other scopes cannot discover or invoke it. The dashboard and tool share the same ranking read service, metric definitions and freshness calculation.
+- 22 complete. Options chat includes Ask about Covered Call rankings. The answer is formatted deterministically from one ranked tool query. Tests verify highest gross and highest annualized yield, stable dashboard parity, timestamps and coverage, and stale, partial and empty outcomes. The lookup uses saved PostgreSQL data and a deterministic formatter.
+
+Use the normal options chat scopes for chain and portfolio analysis. Ranking chat works with saved market runs and the existing private MCP listener. Resume with Task 20 live verification or Task 23 when requested. The Monday Task 07 reminder remains scheduled.
+Verification: 28 focused backend tests, 95 frontend tests, lint and the production build passed. The installed Next.js version emitted its existing advisory.

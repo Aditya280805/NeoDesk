@@ -28,7 +28,8 @@ export function watchPlatformJob(refresh: () => void, cancel: () => void, interv
 export class PlatformRequests {
   private generation = 0
   private controllers = new Map<string, AbortController>()
-  constructor(private base = apiBase(), private expired = () => window.dispatchEvent(new Event('neodesk:session-expired'))) {}
+  constructor(private base = apiBase(), private expired = () => window.dispatchEvent(new Event('neodesk:session-expired')),
+              private prefix = '/api/options-platform') {}
   invalidate() { this.generation++; this.controllers.forEach(c => c.abort()); this.controllers.clear() }
   cancel(channel: string) { this.controllers.get(channel)?.abort(); this.controllers.delete(channel) }
   async request(path: string, method = 'GET', body?: unknown, channel = path): Promise<unknown> {
@@ -38,7 +39,7 @@ export class PlatformRequests {
     const timeout = setTimeout(() => controller.abort(), 120000)
     const current = () => generation === this.generation && this.controllers.get(channel) === controller && !controller.signal.aborted
     try {
-      const response = await fetch(`${this.base}/api/options-platform${path}`, { method, credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-NeoDesk': '1' }, body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal })
+      const response = await fetch(`${this.base}${this.prefix}${path}`, { method, credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-NeoDesk': '1' }, body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal })
       const data = await response.json()
       if (!current()) throw new DOMException('Superseded request', 'AbortError')
       if (!response.ok) {

@@ -8,8 +8,9 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from app.terminal.fno_positions import broker_inventory, nearest_lots, paper_inventory, position_market, reconcile_positions
+from app.terminal.fno_ranking_read import ReturnSort, query_saved_rankings
 from app.terminal.fno_store import connect
-from app.terminal.fno_strategy_store import list_definitions, read_completed_opportunity, read_completed_page
+from app.terminal.fno_strategy_store import list_definitions, read_completed_opportunity
 from app.terminal.options_market_contracts import MarketContract, MarketQuote, StrategyMarketEvidence
 from app.terminal.options_platform_store import PlatformStoreBusyError
 from pydantic import ValidationError
@@ -17,16 +18,6 @@ from .fno_market import Reader, read
 from .options_agent import get_user_id
 
 router = APIRouter(prefix="/strategies")
-ReturnSort = Literal["gross_premium_yield_pct", "annualized_yield_pct", "if_called_return_pct"]
-
-
-def _definition(db, key):
-    definition = next((row for row in list_definitions(db) if row["strategy_key"] == key), None)
-    if definition is None:
-        raise HTTPException(404, "Strategy is unavailable.")
-    return definition
-
-
 @router.get("")
 def strategies(response: Response, reader: Reader):
     def query():
@@ -41,14 +32,16 @@ def yields(response: Response, reader: Reader, key: str, run_id: UUID | None = N
            include_flagged: bool = False, sort_by: ReturnSort = "gross_premium_yield_pct",
            offset: Annotated[int, Query(ge=0, le=1000000)] = 0, limit: Annotated[int, Query(ge=1, le=100)] = 50):
     def query():
-        with connect(reader.dsn) as db:
-            definition = _definition(db, key)
-            run = read_completed_page(db, key, run_id=run_id, offset=offset, limit=limit,
-                                      underlying=underlying.upper() if underlying else None, expiry=expiry,
-                                      include_flagged=include_flagged, sort_by=sort_by)
-            if run_id and not run:
-                raise HTTPException(404, "Completed strategy run is unavailable.")
-            return dict(strategy=definition, run=run, offset=offset, limit=limit)
+        result = query_saved_rankings(
+            reader.dsn, key, run_id=run_id, offset=offset, limit=limit,
+            underlying=underlying.upper() if underlying else None, expiry=expiry,
+            include_flagged=include_flagged, sort_by=sort_by,
+        )
+        if result is None:
+            raise HTTPException(404, "Strategy is unavailable.")
+        if run_id and not result["run"]:
+            raise HTTPException(404, "Completed strategy run is unavailable.")
+        return result
     return read(response, query)
 
 
