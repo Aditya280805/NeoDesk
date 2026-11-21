@@ -14,17 +14,17 @@ Mark a task only after its acceptance check passes. Track implementation and liv
 - [x] 06 Run a singleton worker on the NSE session calendar. Verify recovery, bootstrap, credential errors and health states.
 - [ ] 07 Measure a real NSE session with all browser tabs closed. Record counts, priority and universe coverage at 120 seconds, REST sweep, ages, throttling, reconnects and storage growth.
 
-## Phase 2 — Automatic dashboard (3/5)
+## Phase 2 — Automatic dashboard (5/5)
 
 - [x] 08 Add authenticated DB-backed status, expiries and chains. Verify browsing issues zero broker requests.
 - [x] 09 Automatically load owner-scoped market evidence on entry and context changes. Verify existing analysis works without manual fetch.
 - [x] 10 Pin selected evidence across browsing refreshes. Verify selections and costs survive multiple updates.
-- [ ] 11 Publish committed refresh notifications via the existing WebSocket with a 15-second polling fallback. Verify reconnect convergence.
-- [ ] 12 Show quote time, source, coverage and live, partial, stale, closed, sample and unavailable states. Test feed interruption and browser closure.
+- [x] 11 Publish committed refresh notifications via the existing WebSocket with a 15-second polling fallback. Verify reconnect convergence.
+- [x] 12 Show quote time, source, coverage and live, partial, stale, closed, sample and unavailable states. Test feed interruption and browser closure.
 
-## Phase 3 — Covered Calls (0/8)
+## Phase 3 — Covered Calls (1/8)
 
-- [ ] 13 Add strategy registry, runs and opportunity storage with version, cutoff, counts, legs and metrics. Verify a multileg fixture.
+- [x] 13 Add strategy registry, runs and opportunity storage with version, cutoff, counts, legs and metrics. Verify a multileg fixture.
 - [ ] 14 Add gross premium yield, simple annualized yield and if-called return. Verify 2.00%, 24.33%, 7.00% and expiry-day null annualization.
 - [ ] 15 Use session-effective published MWPL status. Flag invalid quotes and spread over 15%. Verify default exclusions and exact boundaries.
 - [ ] 16 Publish completed runs atomically, order by input cutoff and stable ID and pin pagination. Verify concurrency and interrupted writes.

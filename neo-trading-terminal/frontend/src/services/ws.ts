@@ -54,6 +54,7 @@ class WebSocketService {
             if (this.ws !== socket) return;
             this.reconnecting = false;
             useMarketStore.getState().setConnected(true);
+            window.dispatchEvent(new Event('neodesk:fno-refresh'));
             if (this.reconnectTimer) {
                 clearTimeout(this.reconnectTimer);
                 this.reconnectTimer = null;
@@ -64,7 +65,9 @@ class WebSocketService {
             if (this.ws !== socket) return;
             try {
                 const message = JSON.parse(event.data);
-                if (message.type === 'QUOTE' && message.data) {
+                if (message.type === 'FNO_REFRESH') {
+                    window.dispatchEvent(new Event('neodesk:fno-refresh'));
+                } else if (message.type === 'QUOTE' && message.data) {
                     if(message.data.id && Number.isFinite(message.data.ltp) && message.data.ltp>0 && message.data.received_at)
                         useMarketStore.getState().setQuote(message.data.id, message.data.ltp, message.data.received_at);
                 } else if (message.type === 'SIGNAL' && message.data) {

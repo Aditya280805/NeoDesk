@@ -125,16 +125,20 @@ def create_app(config: Settings):
             await app.state.options_backtest_service.start()
             task=asyncio.create_task(match_loop())
             sfeed_task=asyncio.create_task(sfeed_loop())
+            tasks = [task, sfeed_task]
+            if config.database_url:
+                from app.websocket.fno_refresh import relay_fno_refresh
+                tasks.append(asyncio.create_task(relay_fno_refresh(config.database_url.get_secret_value(), manager)))
             try:
                 yield
             finally:
                 await app.state.options_backtest_service.stop()
                 await app.state.options_scanner_service.stop()
                 await app.state.options_monitoring_service.stop()
-                task.cancel()
-                sfeed_task.cancel()
+                for background_task in tasks:
+                    background_task.cancel()
                 try:
-                    await asyncio.gather(task,sfeed_task,return_exceptions=True)
+                    await asyncio.gather(*tasks,return_exceptions=True)
                 except asyncio.CancelledError:
                     pass
                 market.broker.close()

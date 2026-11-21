@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 
 COLLECTOR_LOCK = 491703213
 MIGRATION_LOCK = 491703214
+REFRESH_CHANNEL = "neodesk_fno_refresh"
 
 
 def connect(dsn):
@@ -22,10 +23,13 @@ def migrate(db):
         db.execute("CREATE SCHEMA IF NOT EXISTS fno")
         db.execute("CREATE TABLE IF NOT EXISTS fno.migrations (version text PRIMARY KEY)")
         installed = {r["version"] for r in db.execute("SELECT version FROM fno.migrations")}
-        for migration in sorted(Path(__file__).with_name("fno_migrations").glob("*.sql")):
-            if migration.name not in installed:
-                db.execute(migration.read_text(encoding="utf-8"))
-                db.execute("INSERT INTO fno.migrations VALUES (%s)", (migration.name,))
+        pending = [path for path in sorted(Path(__file__).with_name("fno_migrations").glob("*.sql"))
+                   if path.name not in installed]
+        for migration in pending:
+            db.execute(migration.read_text(encoding="utf-8"))
+            db.execute("INSERT INTO fno.migrations VALUES (%s)", (migration.name,))
+        if pending:
+            grant_permissions(db)
 
 
 def configure_roles(db, reader_password, collector_password):
@@ -39,10 +43,22 @@ def configure_roles(db, reader_password, collector_password):
             if not db.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).fetchone():
                 db.execute(sql.SQL("CREATE ROLE {} LOGIN").format(name))
             db.execute(sql.SQL("ALTER ROLE {} PASSWORD {}").format(name, sql.Literal(password)))
-            db.execute(sql.SQL("GRANT USAGE ON SCHEMA fno TO {}").format(name))
-            db.execute(sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA fno TO {}").format(name))
+        grant_permissions(db)
+
+
+def grant_permissions(db):
+    roles = {row["rolname"] for row in db.execute("""
+        SELECT rolname FROM pg_roles WHERE rolname IN ('neodesk_reader', 'neodesk_collector')
+        """)}
+    for role in roles:
+        name = sql.Identifier(role)
+        db.execute(sql.SQL("GRANT USAGE ON SCHEMA fno TO {}").format(name))
+        db.execute(sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA fno TO {}").format(name))
+    if "neodesk_collector" in roles:
         db.execute("""GRANT INSERT, UPDATE ON fno.instruments, fno.quotes_latest,
-                      fno.quotes_history, fno.collector_health TO neodesk_collector""")
+                      fno.quotes_history, fno.collector_health, fno.strategy_runs TO neodesk_collector""")
+        db.execute("""GRANT INSERT, DELETE ON fno.strategy_opportunities TO neodesk_collector""")
+        db.execute("""GRANT INSERT ON fno.strategy_opportunity_legs TO neodesk_collector""")
 
 
 def save_catalogue(db, instruments):
@@ -75,6 +91,8 @@ def save_quotes(db, rows):
                 > (q.order_at, q.source='stream', q.received_at)
             """, [{**row, "order_at": row.get("order_at") or row["observed_at"] or row["received_at"],
                "payload": Jsonb(row["payload"])} for row in rows])
+        if cursor.rowcount:
+            db.execute("SELECT pg_notify(%s, '')", (REFRESH_CHANNEL,))
 
 
 def sample_history(db, now):
@@ -92,11 +110,16 @@ def sample_history(db, now):
 
 
 def health(db, state, details):
-    db.execute("""
-        INSERT INTO fno.collector_health (state, details) VALUES (%s, %s)
-        ON CONFLICT (id) DO UPDATE SET
-           state=excluded.state, details=excluded.details, updated_at=now()
-        """, (state, Jsonb(details)))
+    with db.transaction():
+        db.execute("""
+            INSERT INTO fno.collector_health (state, details) VALUES (%s, %s)
+            ON CONFLICT (id) DO UPDATE SET
+               state=excluded.state,
+               details=CASE WHEN excluded.state IN ('market_closed', 'stopped', 'degraded')
+                   THEN fno.collector_health.details || excluded.details ELSE excluded.details END,
+               updated_at=now()
+            """, (state, Jsonb(details)))
+        db.execute("SELECT pg_notify(%s, '')", (REFRESH_CHANNEL,))
 
 
 def main():

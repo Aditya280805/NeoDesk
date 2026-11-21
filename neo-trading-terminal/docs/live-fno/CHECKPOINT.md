@@ -1,6 +1,6 @@
 # Phase 1 checkpoint
 
-Branch: codex/live-fno-phase1. Baseline: 7ef8b60. Progress: 9/24 overall, 6/7 in Phase 1, and 3/5 in Phase 2. [Task tracker](PLAN.md)
+Branch: codex/live-fno-phase1. Baseline: 7ef8b60. Progress: 12/24 overall, 6/7 in Phase 1, 5/5 in Phase 2, and 1/8 in Phase 3. [Task tracker](PLAN.md)
 
 | Task | Verification |
 |---|---|
@@ -40,5 +40,14 @@ Task 10 refreshes the latest chain independently every 15 seconds while Strategi
 
 Verification: 67 focused backend tests passed with PostgreSQL. All 94 frontend tests and lint passed. The focused frontend regression verified automatic loading on entry and both context changes, and preservation of the analysis through two chain updates.
 
-Resume at Task 11. Task 07 remains pending live verification.
+Tasks 11–13 continued while Task 07 remained pending live verification.
 The production build passed on retry. Next.js emitted an advisory for the installed version.
+
+## Tasks 11–13 complete · 2026-11-21 IST
+
+- 11: PostgreSQL commit notifications relay a data-free refresh signal through the authenticated WebSocket. The browser coalesces bursts, reloads on reconnect and polls on a 15-second interval when signals stop. Tests verify that rolled-back writes emit no invalidation, a committed update does, and reconnect and fallback reads retain pinned analysis.
+- 12: The workspace displays the six market states, quote source and time, and fresh-contract coverage. Tests drive partial coverage, feed interruption and close through PostgreSQL and simulate closing and reopening the view. They do not stand in for Task 07 live coverage.
+- 13: Migration 002 adds the Covered Call definition, versioned runs and generic opportunity storage with ordered legs. A test persisted a four-leg fixture, verified exact decimal metrics and coverage, and showed that an invalid retry preserves the previous staged rows. The migration was applied to the local database and the reader role retrieved the registry.
+
+Verification: 54 focused backend tests and 94 frontend tests passed. Frontend lint passed. Resume at Task 14 for the three covered-call return calculations. Task 07 remains open and its Monday reminder is unchanged.
+The production build passed on retry. The installed Next.js version emitted the same advisory as in Tasks 09–10.

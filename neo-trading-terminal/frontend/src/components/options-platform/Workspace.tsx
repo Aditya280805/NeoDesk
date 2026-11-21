@@ -29,7 +29,9 @@ function OwnedWorkspace() {
     const generation = epoch.current, ticket = (operations.current.get(channel) ?? 0) + 1
     const resourceTicket = (resourceOperations.current.get(resource) ?? 0) + 1
     resourceOperations.current.set(resource, resourceTicket)
-    operations.current.set(channel, ticket); setPending(n => n + 1)
+    const interactive = channel !== 'browsing-chain'
+    operations.current.set(channel, ticket)
+    if (interactive) setPending(n => n + 1)
     const current = () => alive.current && generation === epoch.current && ticket === operations.current.get(channel)
     try {
       const result = await client.current.request(path, method, body, channel)
@@ -56,7 +58,7 @@ function OwnedWorkspace() {
         }
       }
       return undefined
-    } finally { if (alive.current && generation === epoch.current) setPending(n => Math.max(0, n - 1)) }
+    } finally { if (interactive && alive.current && generation === epoch.current) setPending(n => Math.max(0, n - 1)) }
   }, [])
   useEffect(() => {
     alive.current = true; client.current = new PlatformRequests()

@@ -34,8 +34,14 @@ def read(response, action, *args):
 
 
 @router.get("/status")
-def status(response: Response, reader: Reader):
-    return read(response, reader.status)
+def status(request: Request, response: Response):
+    get_user_id(request)
+    config = request.app.state.config
+    if config.database_url is None and getattr(config, "market_data_source", None) == "sample":
+        response.headers["Cache-Control"] = "no-store"
+        return {"state": "sample", "source": "sample", "session_state": "unknown",
+                "coverage": {"eligible": 0, "fresh": 0}}
+    return read(response, market_reader(request).status)
 
 
 @router.get("/expiries")

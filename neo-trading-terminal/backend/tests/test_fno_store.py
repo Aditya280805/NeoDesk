@@ -70,3 +70,38 @@ def test_cli_records_missing_collector_credentials(monkeypatch, tmp_path):
     with connect(DSN) as db:
         result = db.execute("SELECT state, details FROM fno.collector_health").fetchone()
         assert result == {"state": "unavailable", "details": {"reason": "missing_consumer_key"}}
+
+
+def test_refresh_relay_emits_only_committed_updates():
+    import asyncio
+
+    from app.terminal.fno_store import health
+    from app.websocket.fno_refresh import relay_fno_refresh
+
+    class Manager:
+        def __init__(self):
+            self.events = asyncio.Queue()
+
+        async def broadcast_fno_refresh(self):
+            self.events.put_nowait(True)
+
+    async def run():
+        manager = Manager()
+        relay = asyncio.create_task(relay_fno_refresh(DSN, manager))
+        try:
+            await asyncio.wait_for(manager.events.get(), 5)
+            with connect(DSN) as db:
+                migrate(db)
+                with db.transaction(force_rollback=True):
+                    health(db, "market_closed", {})
+                    with pytest.raises(TimeoutError):
+                        await asyncio.wait_for(manager.events.get(), .1)
+                with pytest.raises(TimeoutError):
+                    await asyncio.wait_for(manager.events.get(), .1)
+                health(db, "market_closed", {})
+                await asyncio.wait_for(manager.events.get(), 5)
+        finally:
+            relay.cancel()
+            await asyncio.gather(relay, return_exceptions=True)
+
+    asyncio.run(run())

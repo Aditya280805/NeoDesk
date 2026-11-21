@@ -43,7 +43,8 @@ test('wsService.disconnect resets reconnecting flag so future reconnects still w
       '@/stores/marketStore': { useMarketStore: { getState: () => ({ setConnected: () => {} }) } },
     },
     {
-      window: { location: { protocol: 'http:', host: 'localhost:8000' } },
+      window: { location: { protocol: 'http:', host: 'localhost:8000' }, dispatchEvent() {} },
+      Event,
       WebSocket: Socket,
       setTimeout: (fn, ms) => {
         const id = nextId++

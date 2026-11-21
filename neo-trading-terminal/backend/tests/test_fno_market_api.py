@@ -94,3 +94,42 @@ def test_chain_reads_saved_quotes_without_broker(tmp_path):
 def test_stored_evidence_requires_owner():
     response = client(None, authenticated=False).post(f"{PREFIX}/evidence", json={"underlying": "TEST"})
     assert response.status_code == 401
+
+
+def test_status_sample_requires_explicit_sample_configuration():
+    app = FastAPI()
+    app.include_router(options_platform_router)
+    app.state.config = SimpleNamespace(database_url=None, market_data_source="sample")
+
+    @app.middleware("http")
+    async def owner(request, call_next):
+        request.state.user = {"id": 7}
+        return await call_next(request)
+
+    result = TestClient(app).get(f"{PREFIX}/status")
+    assert result.status_code == 200
+    assert result.json()["state"] == result.json()["source"] == "sample"
+    assert result.json()["coverage"] == {"eligible": 0, "fresh": 0}
+
+
+@pytest.mark.skipif(not DSN, reason="requires disposable PostgreSQL database")
+def test_saved_quote_health_reports_interruption_and_close():
+    from datetime import timedelta
+
+    with connect(DSN) as db:
+        migrate(db)
+        details = {"contracts": 10, "fresh_contracts": 10, "freshness_seconds": 120,
+                   "last_quote_received_at": datetime.now(UTC).isoformat()}
+        health(db, "collecting", details)
+        api = client(DSN)
+        assert api.get(f"{PREFIX}/status").json()["state"] == "live"
+        db.execute("UPDATE fno.collector_health SET updated_at=%s", (datetime.now(UTC) - timedelta(seconds=121),))
+        stale = api.get(f"{PREFIX}/status").json()
+        assert stale["state"] == "stale"
+        assert stale["coverage"] == {"eligible": 10, "fresh": 0}
+        health(db, "market_closed", {})
+        closed = api.get(f"{PREFIX}/status").json()
+        assert closed["state"] == "market_closed"
+        assert closed["last_quote_received_at"] == details["last_quote_received_at"]
+        health(db, "unavailable", {"reason": "missing_consumer_key"})
+        assert api.get(f"{PREFIX}/status").json()["state"] == "unavailable"

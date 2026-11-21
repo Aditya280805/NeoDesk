@@ -26,7 +26,7 @@ test('API preserves structured scope conflicts for callers', async () => {
 })
 
 test('an old socket closing cannot disconnect the new signed-in session', () => {
-  const sockets = [], states = []
+  const sockets = [], states = [], events = []
   class Socket {
     static OPEN = 1
     static CONNECTING = 0
@@ -37,13 +37,16 @@ test('an old socket closing cannot disconnect the new signed-in session', () => 
   const { wsService } = load('services/ws.ts', {
     '@/lib/api': { apiBase: () => '' },
     '@/stores/marketStore': { useMarketStore: { getState: () => ({ setConnected: s => states.push(s) }) } },
-  }, { window: { location: { protocol: 'http:', host: 'localhost:8000' } }, WebSocket: Socket,
+  }, { window: { location: { protocol: 'http:', host: 'localhost:8000' }, dispatchEvent: event => events.push(event.type) }, Event, WebSocket: Socket,
     setTimeout: () => 1, clearTimeout: () => {} })
   wsService.connect()
   const old = sockets[0]
   wsService.disconnect()
   wsService.connect()
   sockets[1].onopen()
+  sockets[1].onmessage({ data: JSON.stringify({ type: 'FNO_REFRESH' }) })
+  old.onmessage({ data: JSON.stringify({ type: 'FNO_REFRESH' }) })
+  assert.deepEqual(events, ['neodesk:fno-refresh', 'neodesk:fno-refresh'])
   old.onclose()
   assert.equal(states.at(-1), true)
   wsService.connect()

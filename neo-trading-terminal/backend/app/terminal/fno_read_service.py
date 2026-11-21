@@ -15,19 +15,35 @@ class FnoReadService:
         details = row["details"] if row else {}
         state = row["state"] if row else "unavailable"
         freshness = details.get("freshness_seconds", 120)
-        if row and now - row["updated_at"] > timedelta(seconds=freshness):
-            state = "stale"
+        last_quote_at = details.get("last_quote_received_at")
+        cutoff = now - timedelta(seconds=freshness)
+        session_state = "unknown"
+        if row and row["updated_at"] >= cutoff:
+            if state == "market_closed":
+                session_state = "closed"
+            elif state in {"collecting", "degraded", "stale"}:
+                session_state = "open"
+        if state != "unavailable" and (session_state == "unknown" or state == "degraded"):
+            state = "stale" if last_quote_at else "unavailable"
         elif state == "collecting":
-            state = "live" if details.get("fresh_contracts") == details.get("contracts") else "partial"
+            eligible = details.get("contracts", 0)
+            fresh = details.get("fresh_contracts", 0)
+            if last_quote_at and datetime.fromisoformat(last_quote_at) < cutoff:
+                state = "stale"
+            elif not fresh:
+                state = "stale" if last_quote_at else "unavailable"
+            else:
+                state = "live" if fresh == eligible else "partial"
         return {
             "source": "kotak",
             "state": state,
+            "session_state": session_state,
             "updated_at": row["updated_at"] if row else None,
             "freshness_seconds": freshness,
             "last_quote_received_at": details.get("last_quote_received_at"),
             "coverage": {
                 "eligible": details.get("contracts", 0),
-                "fresh": details.get("fresh_contracts", 0) if state in {"live", "partial", "degraded"} else 0,
+                "fresh": details.get("fresh_contracts", 0) if state in {"live", "partial"} else 0,
             },
         }
 
@@ -70,7 +86,7 @@ class FnoReadService:
         cutoff = now - timedelta(seconds=result["freshness_seconds"])
         for row in rows:
             order_at = row.pop("order_at")
-            row["fresh"] = order_at is not None and order_at >= cutoff
+            row["fresh"] = result["state"] in {"live", "partial"} and order_at is not None and order_at >= cutoff
         fresh = sum(row["fresh"] for row in rows)
         if result["state"] in {"live", "partial"}:
             result["state"] = ("unavailable" if not rows else "stale" if not fresh

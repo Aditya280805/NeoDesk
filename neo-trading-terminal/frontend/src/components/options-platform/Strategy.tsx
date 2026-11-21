@@ -3,6 +3,12 @@ import { integer, moneyText, object, rows, text } from '@/lib/optionsPlatform'
 import { ActionForm, choices, Evidence, Fields, InputFields } from './Forms'
 import { useWorkspace } from './Workspace'
 
+const marketStates: Record<string, string> = {
+  live: 'Live', partial: 'Partial coverage', stale: 'Stale',
+  market_closed: 'Market closed', sample: 'Sample data', unavailable: 'Unavailable',
+}
+const quoteSources: Record<string, string> = { stream: 'Kotak stream', rest: 'Kotak REST', sample: 'Sample' }
+
 function marketTime(value: unknown) {
   const time = Date.parse(String(value))
   return Number.isFinite(time) ? new Intl.DateTimeFormat('en-IN', {
@@ -55,20 +61,47 @@ export default function Strategy({ visible }: { visible: boolean }) {
   }, [cancel, contextKey, expiry, loadEvidence, pinned, underlying, visible])
 
   useEffect(() => {
-    if (!visible || !selectedExpiry) return
+    if (!visible) return
     const query = new URLSearchParams({ underlying, expiry: selectedExpiry })
+    const path = selectedExpiry ? `/market/chain?${query}` : '/market/status'
     let running = false
+    let stopped = false
+    let lastRead = 0
+    let pending: ReturnType<typeof setTimeout> | undefined
     async function refresh() {
       if (running) return
       running = true
+      lastRead = Date.now()
       try {
-        const data = await request(`/market/chain?${query}`, 'GET', undefined, 'browsing-chain')
-        if (data !== undefined) setBrowse({ key: browseKey, value: data })
+        const data = await request(path, 'GET', undefined, 'browsing-chain')
+        if (!stopped) setBrowse(previous => {
+          if (data !== undefined) return { key: browseKey, value: data }
+          const last = object(previous?.key === browseKey ? previous.value : undefined)
+          return { key: browseKey, value: { ...last, state: 'unavailable',
+            coverage: { ...object(last.coverage), fresh: 0 } } }
+        })
       } finally { running = false }
     }
     const initial = setTimeout(() => void refresh(), 0)
-    const interval = setInterval(() => void refresh(), 15_000)
-    return () => { clearTimeout(initial); clearInterval(interval); cancel('browsing-chain') }
+    // Coalesce quote bursts, while a quiet or missed event still yields a REST refresh.
+    const onRefresh = () => {
+      if (pending !== undefined) return
+      pending = setTimeout(() => {
+        pending = undefined
+        if (running) onRefresh()
+        else void refresh()
+      }, 1_000)
+    }
+    window.addEventListener('neodesk:fno-refresh', onRefresh)
+    const interval = setInterval(() => {
+      if (Date.now() - lastRead >= 15_000) void refresh()
+    }, 15_000)
+    return () => {
+      stopped = true
+      clearTimeout(initial); clearTimeout(pending); clearInterval(interval)
+      window.removeEventListener('neodesk:fno-refresh', onRefresh)
+      cancel('browsing-chain')
+    }
   }, [browseKey, cancel, request, selectedExpiry, underlying, visible])
 
   const newer = Date.parse(String(latest.latest_quote_at)) > Date.parse(String(evidence.observed_at))
@@ -84,17 +117,24 @@ export default function Strategy({ visible }: { visible: boolean }) {
   return <><section className="op-panel"><h2>NSE market evidence</h2>
     <InputFields values={context} onChange={setContext} specs={[{ key: 'underlying', label: 'Underlying' }, { key: 'expiry', label: 'Expiry', optional: true, hint: 'YYYY-MM-DD. Leave blank for the nearest expiry.' }]} />
     {!pinned && <p>No server evidence selected.</p>}
+    <p aria-live="polite">
+      {marketStates[String(latest.state)] ?? (browse ? 'Unavailable' : 'Checking market data…')}
+      {latest.source === 'kotak' ? ' · Kotak Neo' : latest.source === 'sample' ? ' · Sample feed' : ''}
+      {object(latest.coverage).eligible != null && ` · ${text(object(latest.coverage).fresh)}/${text(object(latest.coverage).eligible)} fresh`}
+      {(latest.latest_quote_at || latest.last_quote_received_at) ? ` · Last received ${marketTime(latest.latest_quote_at ?? latest.last_quote_received_at)}` : ''}
+    </p>
     {pinned && <p>Analysis evidence as of <time dateTime={String(evidence.observed_at)}>{marketTime(evidence.observed_at)}</time>.</p>}
     {newer && <button type="button" disabled={busy} onClick={() => { cancel('/analyses'); cancel('/baselines'); void loadEvidence(underlying, selectedExpiry, contextKey) }}>Use latest prices</button>}
     {pinned && <details><summary>Selected evidence</summary><Evidence value={evidence} /></details>}
   </section>
   {Array.isArray(latest.contracts) && <section className="op-panel"><h2>Latest option chain</h2>
-    <p>{text(latest.state)} · {text(object(latest.coverage).fresh)}/{text(object(latest.coverage).eligible)} fresh · {marketTime(latest.latest_quote_at)}</p>
     {object(latest.equity_quote).price != null && <p>Underlying last price ₹{text(object(latest.equity_quote).price)}</p>}
-    <table><thead><tr><th>Contract</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Freshness</th></tr></thead>
+    <table><thead><tr><th>Contract</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Source</th><th>Quote time</th><th>Freshness</th></tr></thead>
       <tbody>{rows(latest.contracts).map(row => {
         const quote = object(row.quote)
-        return <tr key={String(row.id)}><th scope="row">{text(row.symbol)}</th><td>{text(row.strike)}</td><td>{text(quote.bid)}</td><td>{text(quote.ask)}</td><td>{row.quote ? row.fresh ? 'Fresh' : 'Stale' : 'Unavailable'}</td></tr>
+        return <tr key={String(row.id)}><th scope="row">{text(row.symbol)}</th><td>{text(row.strike)}</td><td>{text(quote.bid)}</td><td>{text(quote.ask)}</td><td>{quoteSources[String(row.quote_source)] ?? '—'}</td>
+        <td>{row.observed_at ? marketTime(row.observed_at) : row.received_at ? `Received ${marketTime(row.received_at)}` : '—'}</td>
+        <td>{row.quote ? latest.state === 'market_closed' ? 'Last saved' : (latest.state === 'live' || latest.state === 'partial') && row.fresh ? 'Fresh' : 'Stale' : 'Unavailable'}</td></tr>
       })}</tbody>
     </table>
   </section>}
