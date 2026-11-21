@@ -1,0 +1,72 @@
+import os
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from app.terminal.fno_store import connect, migrate, save_catalogue, save_quotes, sample_history
+
+DSN = os.environ.get("FNO_TEST_DATABASE_URL")
+pytestmark = pytest.mark.skipif(not DSN, reason="requires disposable PostgreSQL database")
+
+
+def test_migration_catalogue_and_quote_replay():
+    with connect(DSN) as db:
+        migrate(db)
+        migrate(db)
+        with db.transaction(force_rollback=True):
+            stock = dict(id="nse_cm:TEST", segment="nse_cm", token="900", underlying="TEST",
+                         symbol="TEST", kind="EQUITY", expiry=None, strike=None,
+                         option_type=None, lot_size=1)
+            save_catalogue(db, [stock])
+            now = datetime.now(UTC)
+            latest = dict(instrument_id=stock["id"], source="stream",
+                          observed_at=now, received_at=now, payload={"ltp": "120", "bid": "119"})
+            save_quotes(db, [latest])
+            save_quotes(db, [{**latest, "source": "rest", "observed_at": now - timedelta(seconds=2),
+                              "payload": {"ltp": "100"}}])
+            assert db.execute("SELECT payload FROM fno.quotes_latest WHERE instrument_id=%s",
+                              (stock["id"],)).fetchone()["payload"] == latest["payload"]
+            sample_history(db, now)
+            sample_history(db, now)
+            assert db.execute("SELECT count(*) AS n FROM fno.quotes_history WHERE instrument_id=%s",
+                              (stock["id"],)).fetchone()["n"] == 1
+            save_catalogue(db, [{**stock, "id": "nse_cm:OTHER"}])
+            old = db.execute("SELECT active FROM fno.instruments WHERE id=%s", (stock["id"],)).fetchone()
+            assert old["active"] is False
+
+
+def test_collector_lock_and_database_roles():
+    import psycopg
+    from app.terminal.fno_store import COLLECTOR_LOCK, configure_roles, health
+
+    with connect(DSN) as db, connect(DSN) as other:
+        migrate(db)
+        assert db.execute("SELECT pg_try_advisory_lock(%s) AS acquired",
+                          (COLLECTOR_LOCK,)).fetchone()["acquired"]
+        assert not other.execute("SELECT pg_try_advisory_lock(%s) AS acquired",
+                                 (COLLECTOR_LOCK,)).fetchone()["acquired"]
+        with db.transaction(force_rollback=True):
+            configure_roles(db, "disposable-reader", "disposable-collector")
+            db.execute("SET LOCAL ROLE neodesk_collector")
+            health(db, "unavailable", {"reason": "missing_consumer_key"})
+            db.execute("RESET ROLE")
+            db.execute("SET LOCAL ROLE neodesk_reader")
+            assert db.execute("SELECT state FROM fno.collector_health").fetchone()["state"] == "unavailable"
+            with pytest.raises(psycopg.errors.InsufficientPrivilege), db.transaction():
+                health(db, "stopped", {})
+
+
+def test_cli_records_missing_collector_credentials(monkeypatch, tmp_path):
+    from app.terminal.fno_collector import main
+
+    calendar = tmp_path / "calendar.json"
+    calendar.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["collector", "--calendar", str(calendar)])
+    monkeypatch.setenv("DATABASE_URL", DSN)
+    monkeypatch.delenv("FNO_KOTAK_CONSUMER_KEY", raising=False)
+    with pytest.raises(SystemExit, match="FNO_KOTAK_CONSUMER_KEY"):
+        main()
+    with connect(DSN) as db:
+        result = db.execute("SELECT state, details FROM fno.collector_health").fetchone()
+        assert result == {"state": "unavailable", "details": {"reason": "missing_consumer_key"}}

@@ -4,14 +4,14 @@ Baseline: origin/main at 7ef8b60. Local proof precedes hosted rollout. Positions
 
 Mark a task only after its acceptance check passes. Track implementation and live verification separately for 07, 20 and 24. See CHECKPOINT.md for evidence and resume instructions. Save a checkpoint below 10% available context if substantial work remains.
 
-## Phase 1 — Collection (1/7)
+## Phase 1 — Collection (6/7)
 
 - [x] 01 Establish baseline and tracker. Map entry points and run focused options-platform and MCP tests. Record pre-existing failures.
-- [ ] 02 Provision local PostgreSQL with Compose, persistent storage, migrations and distinct reader and collector roles. Verify migration and persistence across restart.
-- [ ] 03 Import NSE F&O contracts and underlying cash equities before each session. Verify expiry rollover and token reuse.
-- [ ] 04 Prioritize cash equities, then ATM through +15% calls in the first two stock expiries. Allocate round-robin across stocks, rebalance each minute and verify the entitlement cap and REST overflow.
-- [ ] 05 Collect remaining instruments via rate-limited REST. Save latest quotes and minute history. Verify handling of missing, duplicate and out-of-order data.
-- [ ] 06 Run a singleton worker on the NSE session calendar. Verify recovery, bootstrap, credential errors and health states.
+- [x] 02 Provision local PostgreSQL with Compose, persistent storage, migrations and distinct reader and collector roles. Verify migration and persistence across restart.
+- [x] 03 Import NSE F&O contracts and underlying cash equities before each session. Verify expiry rollover and token reuse.
+- [x] 04 Prioritize cash equities, then ATM through +15% calls in the first two stock expiries. Allocate round-robin across stocks, rebalance each minute and verify the entitlement cap and REST overflow.
+- [x] 05 Collect remaining instruments via rate-limited REST. Save latest quotes and minute history. Verify handling of missing, duplicate and out-of-order data.
+- [x] 06 Run a singleton worker on the NSE session calendar. Verify recovery, bootstrap, credential errors and health states.
 - [ ] 07 Measure a real NSE session with all browser tabs closed. Record counts, priority and universe coverage at 120 seconds, REST sweep, ages, throttling, reconnects and storage growth.
 
 ## Phase 2 — Automatic dashboard (0/5)

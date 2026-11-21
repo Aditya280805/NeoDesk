@@ -1,6 +1,19 @@
 # Phase 1 checkpoint
 
-Branch: codex/live-fno-phase1. Baseline: 7ef8b60. See PLAN.md for the 24 tasks.
+Branch: codex/live-fno-phase1. Baseline: 7ef8b60. Progress: 6/24 overall and 6/7 in Phase 1. [Task tracker](PLAN.md)
 
-Task 01 in progress. Existing flow: Options Platform Strategy → market-snapshot → owner-scoped analyses. Reuse existing portfolio evidence for Positions and options_mcp.py for the agent. Tasks 02–06 add the independent data plane. Task 07 needs a live session and separate collector credentials.
-Task 01 complete. Focused options-platform API, eval and MCP tests passed (29).
+| Task | Verification |
+|---|---|
+| 01 | Baseline and entry points mapped. 29 existing options-platform API, eval, and MCP tests passed before implementation. The current manual evidence flow is the Options Platform Strategy UI → market-snapshot → owner-scoped analyses. |
+| 02 | PostgreSQL 18 applied the migration twice, enforced collector/reader privileges, and retained a marker across restart. Docker is unavailable on this workstation, so verification used a disposable native PostgreSQL instance. The checked-in Compose startup is unverified. |
+| 03 | Confirmed stock and derivative identity fixtures, contract expiry rollover, token reuse, and historical inactivation. Unknown derivative lot sizes stay null. |
+| 04 | Confirmed cash-first subscription, round-robin stock allocation, near-money filtering, 3,000-token cap, overflow, subscription acknowledgement, and unsubscribe-before-add. |
+| 05 | Confirmed delayed quote rejection, receipt/observation ordering, known versus missing fields, minute history deduplication, and oldest-due batches. REST receipt does not serve as verified exchange time. |
+| 06 | Confirmed singleton lock, missing-credential state, holiday and special session handling, disconnect recovery, and snapshot bootstrap. Independent review identified incomplete stream bootstrap, deliberate disconnect counting, and never-updated frames. The collector now keeps incomplete quotes REST-eligible, detaches the intentional-close callback, and drops never-updated frames. |
+| 07 | Runbook and minute metrics are ready. Live verification is open. Run the collector with separate Kotak credentials during the next confirmed NSE session and record the results in SESSION-07.md before marking the task complete. |
+
+Focused verification after implementation: 40 tests passed with a PostgreSQL DSN. The production database, broker credentials, and live feed were outside the test run.
+
+## Resume
+
+Read PLAN.md and SESSION-07.md. Begin at Task 07. Run the measurement at the account's verified subscription and REST limits and enter measured coverage, cadence, and storage growth. Record the resulting retention and freshness decisions before continuing with the approved dashboard work in Task 08.

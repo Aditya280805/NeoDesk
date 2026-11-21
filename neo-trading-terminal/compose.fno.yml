@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: neodesk
+      POSTGRES_USER: neodesk_admin
+      POSTGRES_PASSWORD: ${FNO_ADMIN_PASSWORD:?Set FNO_ADMIN_PASSWORD}
+    ports:
+      - "127.0.0.1:${FNO_PG_PORT:-5433}:5432"
+    volumes:
+      - fno_postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U neodesk_admin -d neodesk"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  fno_postgres:

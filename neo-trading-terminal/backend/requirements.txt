@@ -23,3 +23,4 @@ PyPortfolioOpt==1.5.6
 # PyPortfolioOpt 1.5.6 relies on a SciPy API removed after this series.
 scipy==1.16.3
 pandas==2.3.3
+psycopg[binary]==3.3.9

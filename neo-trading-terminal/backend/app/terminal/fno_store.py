@@ -1,0 +1,113 @@
+"""Persistence and versioned setup for the market-data collector."""
+import argparse
+import os
+from pathlib import Path
+
+import psycopg
+from psycopg import sql
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+COLLECTOR_LOCK = 491703213
+MIGRATION_LOCK = 491703214
+
+
+def connect(dsn):
+    return psycopg.connect(dsn, autocommit=True, row_factory=dict_row, connect_timeout=5)
+
+
+def migrate(db):
+    with db.transaction():
+        db.execute("SELECT pg_advisory_xact_lock(%s)", (MIGRATION_LOCK,))
+        db.execute("CREATE SCHEMA IF NOT EXISTS fno")
+        db.execute("CREATE TABLE IF NOT EXISTS fno.migrations (version text PRIMARY KEY)")
+        installed = {r["version"] for r in db.execute("SELECT version FROM fno.migrations")}
+        for migration in sorted(Path(__file__).with_name("fno_migrations").glob("*.sql")):
+            if migration.name not in installed:
+                db.execute(migration.read_text(encoding="utf-8"))
+                db.execute("INSERT INTO fno.migrations VALUES (%s)", (migration.name,))
+
+
+def configure_roles(db, reader_password, collector_password):
+    if not reader_password or not collector_password or reader_password == collector_password:
+        raise ValueError("Set two distinct non-empty market database passwords")
+    with db.transaction():
+        for role, password in (
+            ("neodesk_reader", reader_password), ("neodesk_collector", collector_password)
+        ):
+            name = sql.Identifier(role)
+            if not db.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).fetchone():
+                db.execute(sql.SQL("CREATE ROLE {} LOGIN").format(name))
+            db.execute(sql.SQL("ALTER ROLE {} PASSWORD {}").format(name, sql.Literal(password)))
+            db.execute(sql.SQL("GRANT USAGE ON SCHEMA fno TO {}").format(name))
+            db.execute(sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA fno TO {}").format(name))
+        db.execute("""GRANT INSERT, UPDATE ON fno.instruments, fno.quotes_latest,
+                      fno.quotes_history, fno.collector_health TO neodesk_collector""")
+
+
+def save_catalogue(db, instruments):
+    if not instruments:
+        raise ValueError("Refusing to replace the catalogue with no instruments")
+    with db.transaction(), db.cursor() as cursor:
+        db.execute("UPDATE fno.instruments SET active=false WHERE active")
+        cursor.executemany("""
+            INSERT INTO fno.instruments
+            (id, segment, token, underlying, symbol, kind, expiry, strike, option_type, lot_size)
+            VALUES (%(id)s, %(segment)s, %(token)s, %(underlying)s, %(symbol)s,
+                    %(kind)s, %(expiry)s, %(strike)s, %(option_type)s, %(lot_size)s)
+            ON CONFLICT (id) DO UPDATE SET
+                token=excluded.token, lot_size=excluded.lot_size, active=true
+            """, instruments)
+
+
+def save_quotes(db, rows):
+    if not rows:
+        return
+    with db.transaction(), db.cursor() as cursor:
+        cursor.executemany("""
+            INSERT INTO fno.quotes_latest AS q VALUES
+                (%(instrument_id)s, %(source)s, %(observed_at)s, %(received_at)s, %(order_at)s, %(payload)s)
+            ON CONFLICT (instrument_id) DO UPDATE SET
+                source=excluded.source, observed_at=excluded.observed_at,
+                received_at=excluded.received_at, order_at=excluded.order_at, payload=excluded.payload
+            WHERE (excluded.order_at,
+                   excluded.source='stream', excluded.received_at)
+                > (q.order_at, q.source='stream', q.received_at)
+            """, [{**row, "order_at": row.get("order_at") or row["observed_at"] or row["received_at"],
+               "payload": Jsonb(row["payload"])} for row in rows])
+
+
+def sample_history(db, now):
+    db.execute("""
+        INSERT INTO fno.quotes_history
+        SELECT q.instrument_id, date_trunc('minute', q.received_at), q.source,
+               q.observed_at, q.received_at, q.order_at, q.payload
+        FROM fno.quotes_latest q JOIN fno.instruments i ON i.id=q.instrument_id
+        WHERE i.active AND q.received_at > %s::timestamptz - interval '2 minutes'
+        ON CONFLICT (instrument_id, sampled_at) DO UPDATE SET
+            source=excluded.source, observed_at=excluded.observed_at,
+            received_at=excluded.received_at, order_at=excluded.order_at, payload=excluded.payload
+        WHERE excluded.received_at > fno.quotes_history.received_at
+        """, (now,))
+
+
+def health(db, state, details):
+    db.execute("""
+        INSERT INTO fno.collector_health (state, details) VALUES (%s, %s)
+        ON CONFLICT (id) DO UPDATE SET
+           state=excluded.state, details=excluded.details, updated_at=now()
+        """, (state, Jsonb(details)))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--configure-roles", action="store_true")
+    args = parser.parse_args()
+    with connect(os.environ["DATABASE_URL"]) as db:
+        migrate(db)
+        if args.configure_roles:
+            configure_roles(db, os.environ["FNO_READER_PASSWORD"], os.environ["FNO_COLLECTOR_PASSWORD"])
+
+
+if __name__ == "__main__":
+    main()
