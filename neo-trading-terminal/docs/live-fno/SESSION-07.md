@@ -12,6 +12,16 @@ Run from neo-trading-terminal with Python 3.12. Install the backend dependencies
 
 5. Use the minute reports and the reader connection to fill in the record below. Collect start and end database bytes, then subtract them. Verify that history rows span the session with the browser closed. During the run, brief disconnect/reconnect testing is optional if it can be done without invalidating the session. Note any interruption explicitly.
 
+For the history check, run this query with the reader role. Replace the two timestamps with the verified trading window in IST.
+
+```sql
+SELECT min(sampled_at) AS first_sample, max(sampled_at) AS last_sample,
+       count(*) AS samples, count(DISTINCT instrument_id) AS instruments
+FROM fno.quotes_history
+WHERE sampled_at >= '2026-11-23 09:15:00+05:30'::timestamptz
+  AND sampled_at <  '2026-11-23 15:30:00+05:30'::timestamptz;
+```
+
 ## Session record
 
 | Item | Result |

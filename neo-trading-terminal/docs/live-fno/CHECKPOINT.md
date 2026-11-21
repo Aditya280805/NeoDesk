@@ -17,3 +17,5 @@ Focused verification after implementation: 40 tests passed with a PostgreSQL DSN
 ## Resume
 
 Read PLAN.md and SESSION-07.md. Begin at Task 07. Run the measurement at the account's verified subscription and REST limits and enter measured coverage, cadence, and storage growth. Record the resulting retention and freshness decisions before continuing with the approved dashboard work in Task 08.
+
+Full backend regression sweep: 890 passed and 1 failed. tests/test_options_harness.py::test_invalid_evidence_fails_and_records_sanitized_failure failed with the same assertion on pristine baseline 7ef8b60.
