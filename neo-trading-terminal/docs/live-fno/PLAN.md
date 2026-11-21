@@ -14,9 +14,9 @@ Mark a task only after its acceptance check passes. Track implementation and liv
 - [x] 06 Run a singleton worker on the NSE session calendar. Verify recovery, bootstrap, credential errors and health states.
 - [ ] 07 Measure a real NSE session with all browser tabs closed. Record counts, priority and universe coverage at 120 seconds, REST sweep, ages, throttling, reconnects and storage growth.
 
-## Phase 2 — Automatic dashboard (0/5)
+## Phase 2 — Automatic dashboard (1/5)
 
-- [ ] 08 Add authenticated DB-backed status, expiries and chains. Verify browsing issues zero broker requests.
+- [x] 08 Add authenticated DB-backed status, expiries and chains. Verify browsing issues zero broker requests.
 - [ ] 09 Automatically load owner-scoped market evidence on entry and context changes. Verify existing analysis works without manual fetch.
 - [ ] 10 Pin selected evidence across browsing refreshes. Verify selections and costs survive multiple updates.
 - [ ] 11 Publish committed refresh notifications via the existing WebSocket with a 15-second polling fallback. Verify reconnect convergence.
