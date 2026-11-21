@@ -31,7 +31,7 @@ def catalogue(cash, derivatives, as_of: date):
         result.append(dict(id=json.dumps(key), segment="nse_fo", token=raw["token"],
                            underlying=underlying, symbol=raw["symbol"], kind=raw["kind"],
                            expiry=expiry, strike=strike, option_type=option_type,
-                           lot_size=lot or None))
+                           lot_size=lot or None, instrument_type=raw.get("instrument_type")))
     if not result:
         raise ValueError("No active NSE derivatives in catalogue")
     equities = []

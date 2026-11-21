@@ -40,3 +40,7 @@ WHERE sampled_at >= '2026-11-23 09:15:00+05:30'::timestamptz
 | Proposed freshness coverage target and retention | Pending |
 
 Status: live verification pending. A REST-only or offline run does not verify the stream allocation and full session.
+
+## Depth quantity units for Covered Call ranking
+
+If Kotak confirms the bid quantity units for this collector account, set FNO_REST_DEPTH_QUANTITY_UNIT and FNO_STREAM_DEPTH_QUANTITY_UNIT independently before launch. Use units for underlying units and lots for contract lots. Leave an unverified transport unset. The collector will still capture those market quotes, and the ranking will flag their bid size as unverified. The session coverage measurements above can still be recorded.

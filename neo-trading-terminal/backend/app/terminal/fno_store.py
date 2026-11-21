@@ -56,7 +56,7 @@ def grant_permissions(db):
         db.execute(sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA fno TO {}").format(name))
     if "neodesk_collector" in roles:
         db.execute("""GRANT INSERT, UPDATE ON fno.instruments, fno.quotes_latest,
-                      fno.quotes_history, fno.collector_health, fno.strategy_runs TO neodesk_collector""")
+                      fno.quotes_history, fno.collector_health, fno.strategy_runs, fno.ban_reports TO neodesk_collector""")
         db.execute("""GRANT INSERT, DELETE ON fno.strategy_opportunities TO neodesk_collector""")
         db.execute("""GRANT INSERT ON fno.strategy_opportunity_legs TO neodesk_collector""")
 
@@ -68,12 +68,13 @@ def save_catalogue(db, instruments):
         db.execute("UPDATE fno.instruments SET active=false WHERE active")
         cursor.executemany("""
             INSERT INTO fno.instruments
-            (id, segment, token, underlying, symbol, kind, expiry, strike, option_type, lot_size)
+            (id, segment, token, underlying, symbol, kind, expiry, strike, option_type, lot_size, instrument_type)
             VALUES (%(id)s, %(segment)s, %(token)s, %(underlying)s, %(symbol)s,
-                    %(kind)s, %(expiry)s, %(strike)s, %(option_type)s, %(lot_size)s)
+                    %(kind)s, %(expiry)s, %(strike)s, %(option_type)s, %(lot_size)s, %(instrument_type)s)
             ON CONFLICT (id) DO UPDATE SET
-                token=excluded.token, lot_size=excluded.lot_size, active=true
-            """, instruments)
+                token=excluded.token, lot_size=excluded.lot_size,
+                instrument_type=excluded.instrument_type, active=true
+            """, [{"instrument_type": None, **row} for row in instruments])
 
 
 def save_quotes(db, rows):

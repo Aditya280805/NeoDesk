@@ -1,6 +1,8 @@
 """Persistence for versioned strategy runs and their ordered contract legs."""
 from uuid import uuid4
 
+from app.terminal.fno_store import REFRESH_CHANNEL
+
 from psycopg.types.json import Jsonb
 
 
@@ -55,10 +57,54 @@ def stage_opportunities(db, run_id, opportunities, coverage, exclusion_counts):
             """, (Jsonb(coverage), Jsonb(exclusion_counts), run_id))
 
 
+def publish_run(db, run_id, opportunities, coverage, exclusion_counts):
+    """All rows and the completion marker become visible in the same commit."""
+    with db.transaction():
+        stage_opportunities(db, run_id, opportunities, coverage, exclusion_counts)
+        db.execute("""
+            UPDATE fno.strategy_runs SET status='COMPLETED', completed_at=clock_timestamp() WHERE id=%s
+            """, (run_id,))
+        db.execute("SELECT pg_notify(%s, '')", (REFRESH_CHANNEL,))
+
+
+def fail_run(db, run_id):
+    db.execute("""
+        UPDATE fno.strategy_runs SET status='FAILED', completed_at=clock_timestamp()
+        WHERE id=%s AND status='RUNNING'
+        """, (run_id,))
+
+
 def read_run(db, run_id):
+    return _read_run(db, run_id)
+
+
+def read_completed_page(db, strategy_key, *, run_id=None, offset=0, limit=50, include_flagged=False):
+    if not 1 <= limit <= 100 or offset < 0:
+        raise ValueError("Invalid strategy page bounds")
+    return _read_run(db, run_id, strategy_key, offset=offset, limit=limit, include_flagged=include_flagged)
+
+
+def read_completed_opportunity(db, strategy_key, run_id, opportunity_id):
+    if run_id is None or opportunity_id is None:
+        raise ValueError("A completed run and opportunity ID are required")
+    run = _read_run(db, run_id, strategy_key, opportunity_id=opportunity_id)
+    return run if run and run["opportunities"] else None
+
+
+def _read_run(db, run_id, strategy_key=None, *, offset=0, limit=None, include_flagged=True,
+              opportunity_id=None):
     return db.execute("""
+        WITH selected AS (
+            SELECT * FROM fno.strategy_runs
+            WHERE (%(run_id)s::uuid IS NULL OR id=%(run_id)s)
+              AND (%(strategy_key)s::text IS NULL OR (strategy_key=%(strategy_key)s AND status='COMPLETED'))
+            ORDER BY input_cutoff DESC, id DESC LIMIT 1
+        )
         SELECT r.*, coalesce((
-            SELECT jsonb_agg(to_jsonb(op) ORDER BY op.id)
+            SELECT jsonb_agg(to_jsonb(op) ORDER BY (cardinality(op.flags)>0),
+                             CASE WHEN r.strategy_key='covered_call'
+                                  THEN (op.metrics->>'gross_premium_yield_pct')::numeric END DESC NULLS LAST,
+                             op.metrics->>'call_contract_id', op.id)
             FROM (
                 SELECT o.id, o.underlying, o.expiry, o.metrics, o.flags,
                        coalesce(jsonb_agg(jsonb_build_object(
@@ -66,8 +112,15 @@ def read_run(db, run_id):
                        ) ORDER BY l.leg_index) FILTER (WHERE l.opportunity_id IS NOT NULL), '[]') AS legs
                 FROM fno.strategy_opportunities o
                 LEFT JOIN fno.strategy_opportunity_legs l ON l.opportunity_id=o.id
-                WHERE o.run_id=r.id GROUP BY o.id
+                WHERE o.run_id=r.id AND (%(include_flagged)s OR cardinality(o.flags)=0)
+                  AND (%(opportunity_id)s::uuid IS NULL OR o.id=%(opportunity_id)s)
+                GROUP BY o.id ORDER BY (cardinality(o.flags)>0),
+                    CASE WHEN r.strategy_key='covered_call'
+                         THEN (o.metrics->>'gross_premium_yield_pct')::numeric END DESC NULLS LAST,
+                    o.metrics->>'call_contract_id', o.id
+                LIMIT %(limit)s OFFSET %(offset)s
             ) op
         ), '[]') AS opportunities
-        FROM fno.strategy_runs r WHERE r.id=%s
-        """, (run_id,)).fetchone()
+        FROM selected r
+        """, dict(run_id=run_id, strategy_key=strategy_key, offset=offset, limit=limit,
+                  include_flagged=include_flagged, opportunity_id=opportunity_id)).fetchone()

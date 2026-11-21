@@ -1,6 +1,6 @@
 # Phase 1 checkpoint
 
-Branch: codex/live-fno-phase1. Baseline: 7ef8b60. Progress: 12/24 overall, 6/7 in Phase 1, 5/5 in Phase 2, and 1/8 in Phase 3. [Task tracker](PLAN.md)
+Branch: codex/live-fno-phase1. Baseline: 7ef8b60. Progress: 15/24 overall, 6/7 in Phase 1, 5/5 in Phase 2, and 4/8 in Phase 3. [Task tracker](PLAN.md)
 
 | Task | Verification |
 |---|---|
@@ -49,5 +49,15 @@ The production build passed on retry. Next.js emitted an advisory for the instal
 - 12: The workspace displays the six market states, quote source and time, and fresh-contract coverage. Tests drive partial coverage, feed interruption and close through PostgreSQL and simulate closing and reopening the view. They do not stand in for Task 07 live coverage.
 - 13: Migration 002 adds the Covered Call definition, versioned runs and generic opportunity storage with ordered legs. A test persisted a four-leg fixture, verified exact decimal metrics and coverage, and showed that an invalid retry preserves the previous staged rows. The migration was applied to the local database and the reader role retrieved the registry.
 
-Verification: 54 focused backend tests and 94 frontend tests passed. Frontend lint passed. Resume at Task 14 for the three covered-call return calculations. Task 07 remains open and its Monday reminder is unchanged.
+Verification: 54 focused backend tests and 94 frontend tests passed. Frontend lint passed. The next checkpoint records the Covered Call calculator work. Task 07 remains open and its Monday reminder is unchanged.
 The production build passed on retry. The installed Next.js version emitted the same advisory as in Tasks 09–10.
+
+## Tasks 14–16 complete · 2026-11-21 IST
+
+- 14: The calculator uses Decimal, the current saved stock price and the best call bid. It verifies the 2.00% gross yield, 24.33% simple annualized yield and 7.00% gross if-called return example. Expiry day keeps annualized yield blank, and the contract is excluded at session close.
+- 15: The worker reads the effective trade date from the official NSE ban CSV header and records source URL, retrieval time and SHA-256. Missing or invalid current-session evidence yields unknown status. Unusable, crossed, stale, too-small and over-15% spread quotes are flagged and excluded by default. Kotak's public documentation does not establish the quantity unit for each transport, so rows without verified units remain flagged.
+- 16: The collector schedules the calculation from a repeatable-read snapshot during the session. Opportunity rows, legs, counts and the completion marker commit together. Latest reads order by input cutoff then run ID. Pinned page and detail reads keep the original run. Separate PostgreSQL connections verified visibility during publication and rollback.
+
+Verification: 93 focused backend tests passed. The final 15 calculator and publication tests passed after adding pinned detail reads. Migration 003 was applied to the local database and collector permissions were verified. The downloader successfully parsed the historical November 20 NSE report. The ongoing ranking loop remains to be exercised with actual Kotak quotes during Task 07.
+
+Resume at Task 17 for authenticated strategy, yields and positions reads. Task 07 remains open.

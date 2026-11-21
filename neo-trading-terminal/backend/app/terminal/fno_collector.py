@@ -20,6 +20,7 @@ from neo_api_client.websocket.feed import SFeedScrip, WsToken
 from neo_api_client.websocket.feed.exceptions import AuthenticationError
 
 from app.terminal.catalogue import IST
+from app.terminal.fno_ranking import run_covered_call
 from app.terminal.fno_store import COLLECTOR_LOCK, connect, health, sample_history, save_catalogue, save_quotes
 from app.terminal.fno_universe import catalogue, stream_plan
 from app.terminal.market import parse_master
@@ -118,7 +119,7 @@ def read_master(client, segment):
     return parse_master(content.decode("utf-8-sig"), segment)
 
 
-def rest_quotes(client, batch):
+def rest_quotes(client, batch, quantity_unit=None):
     # Request start bounds the observation when the API supplies no verified book timestamp.
     started = datetime.now(UTC)
     rows = client.quotes(
@@ -136,6 +137,8 @@ def rest_quotes(client, batch):
             continue
         identifier = ids.get((row.get("exchange"), str(row.get("exchange_token"))))
         payload = rest_payload(row)
+        if quantity_unit and "bid_quantity" in payload:
+            payload["depth_quantity_unit"] = quantity_unit
         if identifier and payload.keys() & {"ltp", "bid", "ask"}:
             quotes[identifier] = dict(instrument_id=identifier, source="rest", observed_at=None,
                                       received_at=received, order_at=started, payload=payload)
@@ -186,10 +189,14 @@ def report(rows, selected, quotes, now, max_age=FRESHNESS):
 
 
 class Collector:
-    def __init__(self, db, sdk, calendar, entitlement, rest_interval, max_age=FRESHNESS):
+    def __init__(self, db, sdk, calendar, entitlement, rest_interval, max_age=FRESHNESS, *,
+                 ranking_dsn=None, rest_quantity_unit=None, stream_quantity_unit=None):
         self.db, self.sdk, self.calendar = db, sdk, calendar
         self.entitlement, self.rest_interval = entitlement, rest_interval
         self.max_age = max_age
+        self.ranking_dsn = ranking_dsn
+        self.rest_quantity_unit = rest_quantity_unit
+        self.stream_quantity_unit = stream_quantity_unit
         self.feed = None
         self.consumer = None
         self.selected, self.pending, self.due = {}, {}, {}
@@ -214,6 +221,8 @@ class Collector:
         payload = quote_payload(message.last_traded_price, message.volume_traded_today,
                                 message.open_interest, {"buy": [x.model_dump() for x in message.buy],
                                                        "sell": [x.model_dump() for x in message.sell]})
+        if self.stream_quantity_unit and "bid_quantity" in payload:
+            payload["depth_quantity_unit"] = self.stream_quantity_unit
         if payload.keys() & {"ltp", "bid", "ask"}:
             order_at = observed
             old = self.pending.get(identifier)
@@ -272,7 +281,17 @@ class Collector:
                     await self.feed.snapshot([WsToken(*pair) for pair in batch], intent="depth")
         self.selected = keys
 
+    async def refresh_ranking(self, local):
+        end = max(end for _, end in self.calendar.windows(local))
+        close = datetime.combine(local.date(), end, IST)
+        try:
+            await asyncio.to_thread(run_covered_call, self.ranking_dsn, local.date(), close, self.max_age)
+        except Exception as exc:
+            log.warning("Covered Call run failed (%s); the previous completed ranking remains available.",
+                        type(exc).__name__)
+
     async def collect_session(self, rows):
+        ranking_task = None
         self.due.clear()
         self.pending.clear()
         self.sweep_seen.clear()
@@ -319,7 +338,7 @@ class Collector:
                     batch = rest_batch(eligible, self.due, tick)
                     if batch:
                         try:
-                            quotes = await asyncio.to_thread(rest_quotes, self.sdk, batch)
+                            quotes = await asyncio.to_thread(rest_quotes, self.sdk, batch, self.rest_quantity_unit)
                             save_quotes(self.db, quotes)
                             rest_failures = 0
                             self.rest_error = None if quotes else "rest_empty_batch"
@@ -358,12 +377,18 @@ class Collector:
                         state = "degraded"
                     health(self.db, state, details)
                     log.info("%s", json.dumps(dict(at=now.isoformat(), state=state, **details)))
+                    local = datetime.now(IST)
+                    if (self.ranking_dsn and self.calendar.is_open(local)
+                            and (ranking_task is None or ranking_task.done())):
+                        ranking_task = asyncio.create_task(self.refresh_ranking(local))
                     next_report = monotonic() + 60
                 await asyncio.sleep(0.5)
         finally:
             save_quotes(self.db, list(self.pending.values()))
             sample_history(self.db, datetime.now(UTC))
             await self.close_feed()
+            if ranking_task is not None:
+                await ranking_task
 
     async def run(self, *, once=False):
         session_date, rows = None, []
@@ -399,9 +424,16 @@ def main():
     parser.add_argument("--stream-budget", type=int, default=0)
     parser.add_argument("--rest-interval", type=float, default=2)
     parser.add_argument("--freshness-seconds", type=int, default=120)
+    parser.add_argument("--rest-depth-quantity-unit", choices=("units", "lots"),
+                        default=os.environ.get("FNO_REST_DEPTH_QUANTITY_UNIT"))
+    parser.add_argument("--stream-depth-quantity-unit", choices=("units", "lots"),
+                        default=os.environ.get("FNO_STREAM_DEPTH_QUANTITY_UNIT"))
     args = parser.parse_args()
     if not 0 <= args.stream_budget <= 3000 or not 1 <= args.rest_interval <= 120:
         parser.error("Use a stream budget of 0–3000 and a REST interval of 1–120 seconds")
+    if any(unit not in {None, "units", "lots"} for unit in
+           (args.rest_depth_quantity_unit, args.stream_depth_quantity_unit)):
+        parser.error("Depth quantity units must be units or lots")
     if args.freshness_seconds <= 0:
         parser.error("Freshness must be positive")
     if args.stream_budget and not args.login:
@@ -411,7 +443,8 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     # SDK diagnostics can include provider responses. Emit only collector states and counts.
     structlog.configure(wrapper_class=structlog.make_filtering_bound_logger(logging.CRITICAL))
-    with connect(os.environ["DATABASE_URL"]) as db:
+    dsn = os.environ["DATABASE_URL"]
+    with connect(dsn) as db:
         if not db.execute("SELECT pg_try_advisory_lock(%s) AS acquired",
                           (COLLECTOR_LOCK,)).fetchone()["acquired"]:
             raise SystemExit("Another F&O collector holds the database lock")
@@ -432,7 +465,9 @@ def main():
                     health(db, "unavailable", {"reason": "collector_login_failed"})
                     raise SystemExit("Kotak collector login failed") from None
             collector = Collector(db, sdk, calendar, args.stream_budget, args.rest_interval,
-                                  timedelta(seconds=args.freshness_seconds))
+                                  timedelta(seconds=args.freshness_seconds), ranking_dsn=dsn,
+                                  rest_quantity_unit=args.rest_depth_quantity_unit,
+                                  stream_quantity_unit=args.stream_depth_quantity_unit)
             try:
                 asyncio.run(collector.run(once=args.once))
             except KeyboardInterrupt:
