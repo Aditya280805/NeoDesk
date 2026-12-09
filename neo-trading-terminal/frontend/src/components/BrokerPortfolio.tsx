@@ -62,7 +62,30 @@ export default function BrokerPortfolio() {
   const [ticketQty, setTicketQty] = useState<number | undefined>(undefined)
   const [cancelling, setCancelling] = useState<string | null>(null)
 
-  const { quotes } = useQuotes(instrument ? [instrument.id] : [])
+  const quoteIds = data?.holdings.flatMap(row => row.instrument_id ? [row.instrument_id] : []) ?? []
+  if (instrument) quoteIds.push(instrument.id)
+  const { quotes } = useQuotes(quoteIds, true)
+  const [quoteClock, setQuoteClock] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setQuoteClock(Date.now()), 5000)
+    return () => clearInterval(timer)
+  }, [])
+
+  let quotedHoldings = 0
+  let valuationChange = 0
+  const holdings = data?.holdings.map(row => {
+    const quote = row.instrument_id ? quotes[row.instrument_id] : undefined
+    if (quote?.source !== 'kotak' || !Number.isFinite(quote.ltp) || quote.ltp <= 0 ||
+        !(quoteClock - Date.parse(quote.received_at) <= 30000) ||
+        row.quantity == null || row.current_value == null) return row
+    const value = Math.round(row.quantity * quote.ltp * 100) / 100
+    const change = value - row.current_value
+    quotedHoldings += 1
+    valuationChange += change
+    return { ...row, current_value: value, pnl: row.pnl == null ? null : row.pnl + change }
+  }) ?? []
+  const displayedValue = data?.holdings_value == null ? null : data.holdings_value + valuationChange
+  const displayedPnl = data?.holdings_pnl == null ? null : data.holdings_pnl + valuationChange
   const refresh = () => requestRefresh(revision => revision + 1)
 
   useEffect(() => {
@@ -144,9 +167,9 @@ export default function BrokerPortfolio() {
 
       <div className="metrics workstation-metrics">
         {[
-          ['Holdings value', data?.holdings_value],
+          ['Holdings value', displayedValue],
           ['Amount invested', data?.invested],
-          ['Holdings P&L', data?.holdings_pnl],
+          ['Holdings P&L', displayedPnl],
           ['Available funds', data?.available]
         ].map(([title, value]) => (
           <div className="metric" key={String(title)}>
@@ -166,6 +189,11 @@ export default function BrokerPortfolio() {
           : 'Loading your Kotak portfolio…'}{' '}
         · Margin used {money(data?.reserved)}
       </p>
+      {holdings.length > 0 && <p className="portfolio-sync">
+        {quotedHoldings > 0
+          ? `Recent market quotes used for ${quotedHoldings} of ${holdings.length} holdings.`
+          : 'Showing Kotak snapshot values while recent market quotes are unavailable.'}
+      </p>}
 
       {data?.section_errors &&
         Object.entries(data.section_errors).map(([section, message]) => (
@@ -278,7 +306,7 @@ export default function BrokerPortfolio() {
                       </tr>
                     </thead>
                     <tbody>
-                      {(tab === 'holdings' ? data.holdings : data.positions).map((p, i) => (
+                      {(tab === 'holdings' ? holdings : data.positions).map((p, i) => (
                         <tr key={`${p.instrument_id}-${p.symbol}-${p.product ?? ''}-${i}`}>
                           <td>
                             {p.instrument_id ? (
@@ -338,7 +366,7 @@ export default function BrokerPortfolio() {
             )}
           </section>
           <p className="fine-print">
-            Holdings values are supplied by Kotak. Available funds are shown separately from investments. Unavailable
+            Holdings use recent Kotak quotes when available. Available funds are shown separately from investments. Unavailable
             values appear as —. Positions can overlap delivery holdings and are not added to the holdings total.
           </p>
 
