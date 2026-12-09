@@ -7,7 +7,9 @@ bound to the signed-in user and captured session generation. Saved report scopes
 authorize exactly one of `get_strategy_report`, `get_scan_report`,
 `get_alert_report`, `get_backtest_report`, bound to the authenticated owner,
 selected immutable report and request. Historical report reads need no broker
-session and cannot claim fresh market evidence. Each capability
+session and cannot claim fresh market evidence. The options specialist's ranking
+capability authorizes only the read-only query_ranked_strategy_opportunities
+tool, bound to the authenticated owner and the captured query. Each capability
 may discover and invoke only its authorized scope. Do not add execution tools or external MCP
 clients without a separate specification.
 

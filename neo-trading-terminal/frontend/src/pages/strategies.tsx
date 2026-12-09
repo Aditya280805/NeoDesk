@@ -1,4 +1,7 @@
 import { FormEvent, useState, useEffect } from 'react'
+import { useTerminal } from '@/components/Layout'
+import StrategyBuilder from '@/components/StrategyBuilder'
+import CoveredCalls from '@/components/CoveredCalls'
 import InstrumentPicker from '@/components/InstrumentPicker'
 import { api, failure, Instrument, money } from '@/lib/api'
 import { useMarketStore } from '@/stores/marketStore'
@@ -17,6 +20,9 @@ type ActiveStrategy = {
 }
 
 export default function Strategies() {
+  const { status, user } = useTerminal()
+  const storedEnabled = status?.fno_dashboard_enabled !== false
+  const [view, setView] = useState<'covered_call' | 'backtest' | 'builder'>('covered_call')
   const [instrument, setInstrument] = useState<Instrument | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const [error, setError] = useState('')
@@ -137,12 +143,19 @@ export default function Strategies() {
 
   return (
     <>
+      {storedEnabled && <nav className="toolbar" aria-label="Strategy sections">
+        <button type="button" aria-pressed={view === 'builder'} onClick={() => setView('builder')}>Strategy builder</button>
+        <button type="button" aria-pressed={view === 'covered_call'} onClick={() => setView('covered_call')}>Covered Calls</button>
+        <button type="button" aria-pressed={view === 'backtest'} onClick={() => setView('backtest')}>Moving-average backtests</button>
+      </nav>}
+      {storedEnabled && view === 'covered_call' && <CoveredCalls />}
+      {storedEnabled && view === 'builder' && user && <StrategyBuilder key={user.id} />}
+      <div hidden={storedEnabled && view !== 'backtest'}>
       <div className="page-heading">
         <div>
           <h1>Strategy lab<span className="accent">.</span></h1>
           <p>Explore a moving-average strategy and deploy it live.</p>
         </div>
-        <span className="badge">ALGO ENGINE</span>
       </div>
 
       {activeError && <p className="error" role="alert">{activeError}</p>}
@@ -306,6 +319,7 @@ export default function Strategies() {
           <a className="text-link" href="https://www.tradingview.com/chart/" target="_blank" rel="noreferrer">Open TradingView ↗</a>
           <p className="fine-print">DMA means a moving average of daily closes here. If you mean displaced moving average, that is a separate indicator.</p>
         </section>
+      </div>
       </div>
     </>
   )

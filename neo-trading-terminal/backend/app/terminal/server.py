@@ -109,6 +109,10 @@ def create_app(config: Settings):
             await app.state.options_scanner_service.start()
             await app.state.options_backtest_service.start()
             task=asyncio.create_task(match_loop())
+            tasks = [task]
+            if config.database_url and config.fno_dashboard_enabled:
+                from app.websocket.fno_refresh import relay_fno_refresh
+                tasks.append(asyncio.create_task(relay_fno_refresh(config.database_url.get_secret_value(), manager)))
 
             try:
                 yield
@@ -116,10 +120,11 @@ def create_app(config: Settings):
                 await app.state.options_backtest_service.stop()
                 await app.state.options_scanner_service.stop()
                 await app.state.options_monitoring_service.stop()
-                task.cancel()
+                for background_task in tasks:
+                    background_task.cancel()
                 await app.state.feeds.close()
                 try:
-                    await asyncio.gather(task,return_exceptions=True)
+                    await asyncio.gather(*tasks, return_exceptions=True)
                 except asyncio.CancelledError:
                     pass
                 market.broker.close()
@@ -314,6 +319,7 @@ def create_app(config: Settings):
         return {'mode':'paper','live_trading_enabled':config.live_trading_enabled,'market_data_source':sess.source,
                 'kotak_api_key_configured':bool(sess.config.kotak_consumer_key),
                 'broker_authenticated':sess.broker.is_authenticated,'catalogue':store.metadata(),
+                'fno_dashboard_enabled':config.fno_dashboard_enabled,
                 'catalogue_sync':sync_status_by_user.get(uid, {'running':False,'error':None}),
                 'paper_starting_balance':config.paper_starting_balance,
                 'market_error':sess.last_error,'orders_stopped':risk_manager.for_user(uid).kill_switch_active}

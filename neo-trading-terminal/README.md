@@ -317,9 +317,10 @@ cd frontend
 npm ci
 ```
 
-#### 3. Development Servers
-- Backend: `uvicorn app.main:app --reload --host 127.0.0.1 --port 8000` (from `backend/` in `.venv`)
-- Frontend: `npm run dev` (from `frontend/`, opens at `http://localhost:3000`)
+#### 3. Start NeoDesk
+From `neo-trading-terminal/`, run `.\run-local.ps1` to serve the frontend and API together on port 8000.
+
+Covered Calls and Strategy Builder use saved F&O data. The Windows launcher uses the existing encrypted NeoDesk F&O reader profile when available. For other setups, set `DATABASE_URL` to the PostgreSQL reader connection before launching. See the [F&O database setup](docs/live-fno/SESSION-07.md) for the database and migrations.
 
 ---
 

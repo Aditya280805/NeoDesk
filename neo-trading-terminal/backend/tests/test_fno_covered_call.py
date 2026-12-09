@@ -1,0 +1,78 @@
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from app.terminal.fno_ban import parse_ban_csv
+from app.terminal.fno_covered_call import covered_call_candidates, covered_call_returns
+
+NOW = datetime(2026, 11, 23, 5, tzinfo=UTC)
+DAY = date(2026, 11, 23)
+CLOSE = NOW + timedelta(hours=5)
+AGE = timedelta(seconds=120)
+VALID = {"bid": "20", "ask": "23", "bid_quantity": "1", "depth_quantity_unit": "lots"}
+
+
+def fixtures(payload, *, expiry=DAY + timedelta(days=30), stock_time=NOW, call_time=NOW):
+    stock = dict(id="eq", segment="nse_cm", kind="EQUITY", underlying="TEST",
+                 payload={"ltp": "1000"}, order_at=stock_time)
+    call = dict(id="ce", segment="nse_fo", kind="OPTION", option_type="CE", underlying="TEST",
+                instrument_type="OPTSTK", expiry=expiry, strike=Decimal(1050), lot_size=100,
+                payload=payload, order_at=call_time)
+    return [stock, call]
+
+
+def test_decimal_returns_and_expiry_boundary():
+    result = covered_call_returns(Decimal(1000), Decimal(20), Decimal(1050), 100, 30)
+    assert [Decimal(result[key]).quantize(Decimal("0.01")) for key in (
+        "gross_premium_yield_pct", "annualized_yield_pct", "if_called_return_pct"
+    )] == list(map(Decimal, ("2.00", "24.33", "7.00")))
+    assert result["gross_premium_per_lot"] == "2000"
+    rows, _, _ = covered_call_candidates(fixtures(VALID, expiry=DAY), [], NOW, CLOSE, AGE)
+    assert rows[0]["metrics"]["annualized_yield_pct"] is None
+    rows, _, excluded = covered_call_candidates(fixtures(VALID, expiry=DAY), [], CLOSE, CLOSE, AGE)
+    assert not rows and excluded == {"expired": 1}
+
+
+@pytest.mark.parametrize(("changes", "banned", "flag"), [
+    ({}, ["TEST"], "mwpl_banned"),
+    ({}, None, "mwpl_unknown"),
+    ({"ask": "23.01"}, [], "wide_spread"),
+    ({"ask": "19.99"}, [], "crossed_quote"),
+    ({"bid": "0"}, [], "no_usable_bid"),
+    ({"ask": None}, [], "no_usable_ask"),
+    ({"bid_quantity": None}, [], "bid_size_unverified"),
+    ({"depth_quantity_unit": None}, [], "bid_size_unverified"),
+    ({"bid_quantity": "99", "depth_quantity_unit": "units"}, [], "bid_size_shortfall"),
+])
+def test_exclusions_are_flagged_and_auditable(changes, banned, flag):
+    rows, coverage, excluded = covered_call_candidates(fixtures({**VALID, **changes}), banned, NOW, CLOSE, AGE)
+    assert flag in rows[0]["flags"]
+    assert coverage["ranked"] == 0 and coverage["flagged"] == 1
+    assert excluded[flag] == 1
+
+
+def test_exact_spread_and_freshness_boundaries():
+    rows, coverage, excluded = covered_call_candidates(
+        fixtures(VALID, stock_time=NOW-AGE, call_time=NOW-AGE), [], NOW, CLOSE, AGE
+    )
+    assert excluded == {} and coverage["ranked"] == 1
+    assert rows[0]["metrics"]["ban_status"] == "clear"
+    assert rows[0]["metrics"]["spread_ratio"] == "0.15"
+    assert rows[0]["metrics"]["bid_quantity_units"] == "100"
+    rows, _, _ = covered_call_candidates(
+        fixtures(VALID, stock_time=NOW-AGE-timedelta(microseconds=1), call_time=NOW+timedelta(seconds=1)),
+        [], NOW, CLOSE, AGE,
+    )
+    assert set(rows[0]["flags"]) == {"spot_stale", "call_stale"}
+
+
+def test_ban_parser_requires_the_effective_session():
+    header = b"Securities in Ban For Trade Date 23-NOV-2026:\r\n"
+    assert parse_ban_csv(header + b"1,TEST\r\n2,M&M\r\n", DAY) == ["M&M", "TEST"]
+    assert parse_ban_csv(header, DAY) == []
+    for invalid in (b"", b"<html>access denied</html>", header + b"1,TEST\n3,TEST", header + b"1,"):
+        with pytest.raises(ValueError):
+            parse_ban_csv(invalid, DAY)
+    with pytest.raises(ValueError):
+        parse_ban_csv(header, DAY - timedelta(days=1))
