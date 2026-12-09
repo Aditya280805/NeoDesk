@@ -43,7 +43,7 @@ export default function LoginScreen({onSignedIn,checking=false,message=''}:{onSi
   }
 
   return <main className="auth-page">
-    <section className="auth-story"><Link className="brand" href="/"><span className="brand-mark">N</span>neo<span>desk</span></Link>
+    <section className="auth-story"><Link className="brand" href="/">NeoDesk</Link>
       <div className="auth-story-body"><h1>NeoDesk trading terminal</h1><p>Explore Indian markets, research strategies, and manage your portfolio.</p>
         <div className="auth-benefit"><Wallet size={22}/><div><strong>Portfolio sync</strong><span>Holdings and account balances sync when you sign in to Kotak.</span></div></div>
         <div className="auth-benefit"><KeyRound size={22}/><div><strong>A single connected session</strong><span>Explore stocks, futures and options without entering your details again.</span></div></div>
@@ -67,10 +67,10 @@ export default function LoginScreen({onSignedIn,checking=false,message=''}:{onSi
       {checking?<div className="auth-loading" role="status"><span className="spinner"/>Checking your session…</div>:<>
         {message&&<p className="auth-message" role="status">{message}</p>}
 
-        {mode==='signin'&&<div className="auth-demo-badge" onClick={fillDemoCredentials} role="button" tabIndex={0}>
+        {mode==='signin'&&<button type="button" className="auth-demo-badge" onClick={fillDemoCredentials}>
           <span><Sparkles size={14} style={{display:'inline',marginRight:6,verticalAlign:'text-bottom'}}/><strong>Demo Account:</strong> <code>demo@neodesk.com</code></span>
           <span style={{fontWeight:600,textDecoration:'underline'}}>Fill credentials</span>
-        </div>}
+        </button>}
 
         <form onSubmit={submit} key={mode}>
           <fieldset disabled={busy} className="auth-fields">

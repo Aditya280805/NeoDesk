@@ -104,7 +104,7 @@
 }
 
 /* The signed-in terminal uses a graphite canvas shared by listings and charts. */
-.app-shell {
+.app-shell, .auth-page {
   --bg: #1b1b1c;
   --panel: #202021;
   --panel-hover: #2d2d2f;
@@ -119,18 +119,39 @@
   color: var(--text);
   font-family: Inter, "Segoe UI", sans-serif;
 }
-.light .app-shell {
-  --bg: #fff;
-  --panel: #fafaf8;
-  --panel-hover: #f0f0ed;
-  --text: #222321;
-  --muted: #656660;
-  --line: #dedfda;
-  --accent: #30362e;
-  --accent-dim: #eaede7;
-  --green: #117350;
-  --red: #ac4037;
+.light :is(.app-shell, .auth-page) {
+  --bg: #f2f5f8;
+  --panel: #ffffff;
+  --panel-hover: #e7edf4;
+  --text: #16263a;
+  --muted: #45566b;
+  --line: #ccd6e2;
+  --accent: #254b75;
+  --accent-dim: #e1ebf6;
+  --green: #106246;
+  --red: #a1263b;
+  --gold: #7c4c15;
 }
+
+.auth-page :is(.auth-story, .auth-form-panel) { color: var(--text); }
+.auth-page .auth-story {
+  background: var(--panel); border-color: var(--line);
+}
+.auth-story .brand {
+  color: var(--text); font-size: 30px; font-weight: 800; font-style: italic; margin: 0;
+}
+.auth-story :is(p, small, .auth-benefit, .auth-benefit span) { color: var(--muted); }
+.auth-story .auth-benefit strong { color: var(--text); }
+.auth-page .auth-tab.active, .auth-page .auth-submit {
+  background: var(--text); color: var(--bg); border-color: var(--text); box-shadow: none;
+}
+.auth-page .auth-demo-badge {
+  width: 100%; gap: 8px; flex-wrap: wrap; background: var(--panel);
+  border-color: var(--line); color: var(--text); text-align: left;
+}
+.auth-page .auth-demo-badge code { background: var(--panel-hover); color: var(--text); }
+.auth-page :is(.auth-help, .auth-alternative button) { color: var(--text); text-decoration: underline; }
+.auth-page :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .app-shell .market-page {
   --market-surface: var(--bg);
   --market-soft: var(--panel-hover);
@@ -256,4 +277,249 @@
   .app-shell .company-copy strong, .app-shell .market-table .market-price { font-size: 12px; }
   .app-shell .chain-selection { max-height: 48dvh; overflow: auto; }
   .app-shell .chain-layout:has(.chain-selection) { padding-bottom: min(48dvh, 270px); }
+}
+
+.app-shell .topbar {
+  min-height: 50px;
+  padding-block: 6px;
+}
+.app-shell .topbar .live-btn.selected, .app-shell .topbar .danger {
+  background: color-mix(in srgb, var(--red) 10%, var(--panel));
+  color: var(--red); border: 1px solid color-mix(in srgb, var(--red) 40%, var(--line));
+}
+.app-shell .topbar .mode-pills button.selected:not(.live-btn) { color: var(--text); }
+.light .app-shell .live-notice {
+  color: var(--red); background: color-mix(in srgb, var(--red) 6%, var(--bg));
+  border-color: var(--red);
+}
+.app-shell .option-chain-panel .primary { background: var(--text); color: var(--bg); }
+.app-shell .stocks-page .exchange-segments button.active { background: var(--text); color: var(--bg); }
+.workspace > .ticker-bar {
+  width: 100%;
+  padding-inline: clamp(12px, 2.3vw, 34px);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.index-strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(175px, 1fr);
+  scrollbar-width: thin;
+}
+.index-strip > * { min-width: 0; }
+.index-strip :focus-visible { outline-offset: -3px; }
+.index-readout {
+  display: grid;
+  gap: 2px;
+  align-content: center;
+  min-height: 76px;
+  padding: 9px 16px;
+  font-size: 11px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--workspace-motion);
+}
+.index-strip > :first-child .index-readout { padding-left: 0; }
+.index-strip > :last-child .index-readout { border-right: 0; }
+.index-strip a:hover .index-readout { background: var(--panel-hover); }
+.index-readout > .index-readout-symbol { color: var(--muted); font-weight: 650; letter-spacing: .035em; }
+.index-readout-price { font-size: 17px; font-weight: 650; letter-spacing: -.025em; }
+.index-readout .positive { color: var(--green); }
+.index-readout .negative { color: var(--red); }
+.overview-heading {
+  display: grid;
+  gap: 16px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.market-overview .market-page-heading { margin: 0; }
+.market-overview .market-page-heading p { margin-top: 7px; }
+.market-overview .overview-search {
+  width: min(100%, 560px);
+  margin: 0;
+  padding: 3px 13px;
+  border-radius: 8px;
+  color: var(--muted);
+  background: var(--panel);
+}
+.overview-search input { min-width: 0; }
+.market-overview .market-browse-toolbar { padding: 12px 0; }
+.market-overview .overview-market { overflow: visible; }
+.market-overview .overview-watch-rows > a span:first-child {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1100px) {
+  .market-overview .overview-market { column-gap: 22px; }
+  .market-overview .overview-market .overview-watchlist {
+    position: sticky;
+    top: 12px;
+    margin: 12px 0 0;
+  }
+}
+@media (max-width: 1099px) {
+  .app-shell .market-overview .overview-watchlist {
+    border-bottom: 1px solid var(--line);
+  }
+}
+@media (max-width: 767px) {
+  .index-strip { grid-auto-columns: minmax(146px, 1fr); }
+  .index-readout { min-height: 64px; padding-inline: 12px; }
+  .index-readout-price { font-size: 15px; }
+  .market-overview .market-page-heading { align-items: center; }
+}
+.app-shell .page-heading { margin: 8px 0 20px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.app-shell .page-heading h1 {
+  font-size: clamp(26px, 2.7vw, 38px);
+  letter-spacing: -.045em;
+  line-height: 1.16;
+}
+.app-shell .page-heading h1 .accent { display: none; }
+.app-shell :is(.panel, .op-panel, .index-card) { box-shadow: none; }
+.app-shell :is(.panel, .op-panel) { border-radius: 8px; }
+.app-shell :is(table, .metric strong, .index-card > strong, .instrument-price-line) { font-variant-numeric: tabular-nums; }
+.app-shell .portfolio-metrics {
+  gap: 0; border-block: 1px solid var(--line);
+  grid-template-columns: minmax(0, 1.45fr) repeat(3, minmax(0, 1fr));
+  margin-bottom: 10px;
+}
+.app-shell .portfolio-metrics .metric {
+  min-width: 0; border: 0; border-radius: 0; background: transparent;
+  padding: 14px 16px; overflow-wrap: anywhere;
+}
+.portfolio-metrics .metric + .metric { box-shadow: inset 1px 0 var(--line); }
+.portfolio-metrics .metric:first-child strong { font-size: clamp(22px, 3vw, 31px); }
+.app-shell .portfolio-tabs button {
+  transition: color var(--workspace-motion), border-color var(--workspace-motion);
+}
+.app-shell .portfolio-tabs button.active { border-bottom-color: var(--text); }
+.app-shell .index-card {
+  background: var(--panel); border-color: var(--line);
+  border-radius: 8px; padding: 15px; gap: 7px; min-width: 0;
+}
+.app-shell .index-card :is(.index-card-top, small) { color: var(--muted); }
+.app-shell .index-card .index-card-top > span { color: var(--text); font-weight: 650; }
+.app-shell .index-card:hover { background: var(--panel-hover); }
+.app-shell .discovery-search { color: var(--muted); }
+.app-shell .options-chat-layout > *, .app-shell .trading-layout > * { min-width: 0; }
+.app-shell .options-chat-controls { background: var(--panel); }
+.app-shell .options-platform { --surface: var(--panel); --border: var(--line); }
+.app-shell .op-tabs { border-bottom: 1px solid var(--line); }
+.app-shell .op-tabs button {
+  background: transparent; border: 0; border-bottom: 2px solid transparent;
+  border-radius: 0; color: var(--muted);
+}
+.app-shell .op-tabs button[aria-current] { color: var(--text); border-bottom-color: var(--text); }
+.app-shell .strategy-configuration input { min-width: 0; }
+.app-shell .strategy-configuration > .panel { border-top: 2px solid var(--line); }
+.app-shell .table-scroll:focus-visible { outline-offset: -2px; }
+.app-shell .market-table .star svg { transition: fill var(--workspace-motion), stroke var(--workspace-motion); }
+.app-shell .market-table .star.on svg { fill: currentColor; }
+.app-shell .chain-layout td:has(button[aria-pressed="true"]) { background: var(--panel-hover); }
+.app-shell .chain-heading b { overflow-wrap: anywhere; }
+@media (min-width: 1250px) {
+  .app-shell .chain-selection { position: sticky; top: 12px; }
+}
+@media (max-width: 767px) {
+  .app-shell .page-heading { gap: 10px; }
+  .app-shell .index-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .app-shell .index-card { padding: 10px; }
+  .app-shell .index-card > strong { font-size: 17px; }
+  .app-shell .portfolio-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .portfolio-metrics .metric:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .portfolio-metrics .metric:nth-child(odd) { box-shadow: none; }
+  .app-shell .chain-selection { animation: contract-panel-in var(--workspace-motion) ease-out; }
+  .app-shell .portfolio-tabs { overflow-x: auto; }
+}
+@keyframes contract-panel-in {
+  from { transform: translateY(12px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-page *, .app-shell .chain-selection { animation: none; transition: none; }
+}
+
+.light .app-shell :is(.sidebar, .topbar) { background: var(--panel); }
+.light .app-shell :is(.sidebar nav a.selected, .workspace-menu nav a.selected) {
+  background: var(--accent-dim);
+  color: var(--accent);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.light .app-shell .ticker-bar { background: var(--panel-hover); }
+.light .app-shell :is(.market-list-panel, .instrument-detail, .option-chain-panel) {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.light .app-shell .stock-directory { margin-top: 12px; }
+.light .app-shell .market-overview .overview-market { margin-top: 14px; }
+.light .app-shell .market-browse-toolbar { padding-inline: 12px; }
+.light .app-shell :is(.market-filters, .market-pagination) { padding-inline: 12px; }
+.light .app-shell .overview-market .overview-watchlist { padding-inline-end: 12px; }
+.light .app-shell .option-chain-panel .toolbar { padding-inline: 12px; }
+.light .app-shell :is(.instrument-heading, .instrument-tabs, .chart-controls, .detail-chart) {
+  padding-inline: clamp(10px, 1.5vw, 20px);
+}
+.light .app-shell :is(.table-scroll th, .market-table th) {
+  background: var(--panel-hover);
+  color: var(--muted);
+}
+.light .app-shell .market-table th { font-size: 12px; font-weight: 650; }
+.light .app-shell .market-table tbody tr:hover { background: #f0f5fa; }
+.light .app-shell .company-copy small,
+.light .app-shell .market-footnote { font-size: 12px; }
+.light .app-shell :is(.fine-print, .muted, .market-footnote, .options-context-note, .risk-coverage-raw) {
+  color: var(--muted);
+}
+.light .app-shell .market-open { color: var(--accent); }
+.light .app-shell .star { color: var(--muted); }
+.light .app-shell .star.on { color: var(--accent); }
+.light .app-shell .positive { color: var(--green); }
+.light .app-shell .negative { color: var(--red); }
+.light .app-shell .ticket .buy.selected,
+.light .app-shell .ticket .buy-button { background: var(--green); border-color: var(--green); color: #fff; }
+.light .app-shell .ticket .sell.selected,
+.light .app-shell .ticket .sell-button { background: var(--red); border-color: var(--red); color: #fff; }
+.light .app-shell .ticket .product-tab.active .product-tab-name { color: var(--accent); }
+.light .app-shell .ticket .product-tab-label { color: var(--muted); }
+.light .app-shell :is(.chat-bold, .chat-quoted, .portfolio-evidence-values dd) { color: var(--text); }
+.light .app-shell :is(.chat-inline-code, .chat-metric-tag) {
+  color: var(--accent);
+  background: var(--accent-dim);
+  border-color: var(--line);
+}
+.light .app-shell :is(.chat-status-pass, .risk-kpi-chip.pass, .badge-pass) { color: var(--green); }
+.light .app-shell :is(.chat-status-breach, .risk-kpi-chip.breach, .badge-breach) { color: var(--red); }
+.light .app-shell :is(.chat-status-unconfigured, .risk-kpi-chip.unconfigured, .badge-cannot_assess) { color: var(--gold); }
+.light :is(.app-shell, .auth-page) :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.light .app-shell :is(.index-strip, .index-strip a, .table-scroll):focus-visible { outline-offset: -3px; }
+
+.order-drawer-backdrop {
+  background: rgb(17 24 39 / 48%);
+  animation: order-backdrop-in var(--workspace-motion) ease-out;
+}
+.order-drawer-sheet {
+  background: var(--panel);
+  color: var(--text);
+  border-left: 1px solid var(--line);
+  box-shadow: -14px 0 48px rgb(17 24 39 / 16%);
+  animation: order-sheet-in 180ms cubic-bezier(.2,.7,.3,1);
+}
+.order-drawer-heading {
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.order-drawer-heading strong { font-size: 16px; letter-spacing: -.01em; }
+.app-shell .market-table .star.on svg { animation: watch-star-confirm 170ms ease-out; }
+@keyframes order-backdrop-in { from { opacity: 0; } }
+@keyframes order-sheet-in { from { transform: translateX(32px); opacity: .65; } }
+@keyframes watch-star-confirm { 50% { transform: scale(1.18); } }
+@media (prefers-reduced-motion: reduce) {
+  .order-drawer-backdrop, .order-drawer-sheet,
+  .app-shell .market-table .star.on svg { animation: none; }
+}
+@media (max-width: 767px) {
+  .light .app-shell .stocks-page .market-table :is(th, td) { padding-inline: 6px; }
+  .light .app-shell .market-list-panel .market-table .watch-cell { padding-inline: 5px 0; }
 }

@@ -45,26 +45,23 @@ export default function OrderDrawer(): JSX.Element | null {
     >
       {/* Backdrop overlay */}
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
+        className="order-drawer-backdrop fixed inset-0"
         onClick={closeOrderDrawer}
         aria-hidden="true"
       />
 
       {/* Slide-over right edge panel */}
       <aside
-        className="relative z-10 w-full max-w-md h-full bg-[#0E1624] border-l border-[#1D2C42] shadow-2xl flex flex-col overflow-y-auto animate-in slide-in-from-right duration-200"
+        className="order-drawer-sheet relative z-10 w-full max-w-md h-full flex flex-col overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Drawer header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#1D2C42] bg-[#070B12]/80 sticky top-0 z-20 backdrop-blur-md">
-          <div className="flex items-center gap-2">
-            <span className="font-semibold text-slate-100 text-sm">Quick Order</span>
-            <span className="text-xs text-slate-400">· {instrument.symbol}</span>
-          </div>
+        <div className="order-drawer-heading flex items-center justify-between gap-3 px-5 py-4 sticky top-0 z-20">
+          <strong className="min-w-0 break-words">{instrument.symbol}</strong>
           <button
             type="button"
             onClick={closeOrderDrawer}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-[#1D2C42] transition-colors"
+            className="p-2 rounded-lg"
             aria-label="Close order drawer"
           >
             <X size={18} />

@@ -158,14 +158,14 @@ export default function BrokerPortfolio() {
         <div>
           <p className="eyebrow">YOUR KOTAK NEO ACCOUNT</p>
           <h1>
-            Your portfolio<span className="accent">.</span>
+            Current Portfolio
           </h1>
           <p>Your delivery investments, open positions and orders in one place.</p>
         </div>
 
       </div>
 
-      <div className="metrics workstation-metrics">
+      <div className="metrics workstation-metrics portfolio-metrics">
         {[
           ['Holdings value', displayedValue],
           ['Amount invested', data?.invested],
