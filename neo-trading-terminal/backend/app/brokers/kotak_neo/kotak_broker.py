@@ -5,7 +5,7 @@ from threading import RLock
 from time import monotonic
 import re
 
-from app.brokers.base_broker import BrokerError, BrokerInterface
+from app.brokers.base_broker import BrokerError, BrokerInterface, MarketQuotaError
 from app.core.config import Settings
 
 
@@ -99,6 +99,9 @@ class KotakNeoBroker(BrokerInterface):
                     instrument_tokens=[item.model_dump() for item in self.config.kotak_instruments],
                     quote_type="all",
                 )
+                if isinstance(raw, dict) and (str(raw.get('stCode',raw.get('status_code'))) == '429' or 'rate limit' in str(raw.get('error', '')).lower()):
+                    headers = raw.get('headers') or {}
+                    raise MarketQuotaError(headers.get('Retry-After', headers.get('retry-after', 60)))
                 if not isinstance(raw, list) or not raw:
                     raise ValueError("Unexpected quote response")
                 expected = {(i.exchange_segment, i.instrument_token) for i in self.config.kotak_instruments}

@@ -29,7 +29,8 @@ from app.core.config import PROJECT_ROOT, Settings
 from app.terminal.store import Store
 from app.terminal.portfolio_risk_store import PortfolioRiskStore
 from app.terminal.paper import PaperAccount
-from app.terminal.market import Market
+from app.terminal.market import Market, MarketQuotaError
+from app.terminal.feed import MarketFeeds
 from app.terminal.discovery import Discovery
 from app.terminal.engine import StrategyEngine
 from app.terminal.risk import RiskManager
@@ -94,22 +95,6 @@ def create_app(config: Settings):
                 except (BrokerError,ValueError):
                     pass
 
-    def recent_snapshots():
-        with market.lock:
-            return {(key[0],q['id']):q for key,(stamp, batch) in market.cache.items()
-                    if time.monotonic()-stamp<10 for q in batch}
-
-    async def sfeed_loop():
-        # Forward validated REST snapshots to connected views. Quote requests are
-        # driven by visible pages; this never implies an exchange tick subscription.
-        while True:
-            await asyncio.sleep(5)
-            if not manager.active_connections:
-                continue
-            rows=await run_in_threadpool(recent_snapshots)
-            for (uid,_),quote in rows.items():
-                await manager.broadcast({'type':'QUOTE','data':quote,'user_id':uid})
-
     @asynccontextmanager
     async def owned_lifespan(app):
         from contextlib import AsyncExitStack
@@ -124,7 +109,7 @@ def create_app(config: Settings):
             await app.state.options_scanner_service.start()
             await app.state.options_backtest_service.start()
             task=asyncio.create_task(match_loop())
-            sfeed_task=asyncio.create_task(sfeed_loop())
+
             try:
                 yield
             finally:
@@ -132,9 +117,9 @@ def create_app(config: Settings):
                 await app.state.options_scanner_service.stop()
                 await app.state.options_monitoring_service.stop()
                 task.cancel()
-                sfeed_task.cancel()
+                await app.state.feeds.close()
                 try:
-                    await asyncio.gather(task,sfeed_task,return_exceptions=True)
+                    await asyncio.gather(task,return_exceptions=True)
                 except asyncio.CancelledError:
                     pass
                 market.broker.close()
@@ -154,6 +139,7 @@ def create_app(config: Settings):
 
     app=FastAPI(title='NeoDesk',version='0.3.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
     app.state.store,app.state.market,app.state.paper,app.state.risk_manager,app.state.discovery,app.state.strategy_engine=store,market,paper,risk_manager,discovery,strategy_engine
+    app.state.feeds = MarketFeeds(market, manager)
     app.state.jwt_secret = config.jwt_secret
     app.state.config = config
     from app.terminal.options_agent import OptionsAgent
@@ -279,6 +265,10 @@ def create_app(config: Settings):
     @app.exception_handler(ValueError)
     async def value_error(request,exc):
         return JSONResponse({'detail':str(exc)},status_code=422)
+
+    @app.exception_handler(MarketQuotaError)
+    async def quota_error(request, exc):
+        return JSONResponse({'detail': str(exc)}, status_code=429, headers={'Retry-After': str(exc.retry_after)})
 
     @app.exception_handler(BrokerError)
     async def broker_error(request,exc):

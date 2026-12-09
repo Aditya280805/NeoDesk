@@ -269,7 +269,7 @@ export default function TradeTicket({
 
         {tradingMode === 'LIVE' && review === reviewPayload && (
           <p className="auth-message" role="status">
-            Review: {side} {quantity} units of {instrument.symbol}, {type}
+            Live Kotak order. {side} {quantity} units of {instrument.symbol} ({instrument.exchange.toUpperCase()}), {type}
             {type === 'LIMIT' ? ` at ${money(Number(price))}` : ''}. Product: {product}. Confirm below to send this order to Kotak.
           </p>
         )}

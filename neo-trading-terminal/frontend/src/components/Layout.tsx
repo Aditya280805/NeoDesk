@@ -2,7 +2,7 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { createContext, ReactNode, useContext, useEffect, useRef, useState } from 'react'
-import { Activity, BarChart3, CandlestickChart, FlaskConical, Link2, LogOut, Wallet, Moon, Sun, MessageCircle } from 'lucide-react'
+import { Activity, BarChart3, FlaskConical, Link2, LogOut, Wallet, Moon, Sun, MessageCircle } from 'lucide-react'
 import { api, failure, clearLegacyAuthToken, Status, User } from '@/lib/api'
 import { useMarketStore } from '@/stores/marketStore'
 import { useTheme } from 'next-themes'
@@ -18,14 +18,32 @@ const routes = [
   ['/', 'Overview', BarChart3],
   ['/stocks/', 'Stocks', BarChart3],
   ['/indices/', 'Indices & F&O', Activity],
-  ['/charts/', 'Charts', CandlestickChart],
   ['/options/', 'Option chain', Activity],
   ['/options-platform/', 'Options workspace', FlaskConical],
   ['/options-chat/', 'Options chat', MessageCircle],
-  ['/trading/', 'Trading Dashboard', Wallet],
+  ['/trading/', 'Current Portfolio', Wallet],
   ['/strategies/', 'Strategy lab', FlaskConical],
   ['/connections/', 'Connections', Link2]
 ] as const
+const routeGroups = [
+  { label: 'Markets', links: routes.slice(0, 3) },
+  { label: 'Research', links: [...routes.slice(3, 6), routes[7]] },
+  { label: 'Account', links: [routes[6], routes[8]] },
+]
+
+function WorkspaceNav({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+  return <nav aria-label="Workspace">
+    {routeGroups.map(({ label, links }) => <div className="workspace-nav-group" key={label}>
+      <p>{label}</p>
+      {links.map(([url, name, Icon]) => {
+        const selected = pathname === url || pathname + '/' === url
+        return <Link key={url} href={url} className={selected ? 'selected' : ''} aria-current={selected ? 'page' : undefined} onClick={onNavigate}>
+          <Icon size={17} aria-hidden="true"/>{name}
+        </Link>
+      })}
+    </div>)}
+  </nav>
+}
 
 export default function Layout({children}:{children:ReactNode}){
   const router = useRouter()
@@ -39,6 +57,21 @@ export default function Layout({children}:{children:ReactNode}){
   const [loginMessage, setLoginMessage] = useState('')
   const restored = useRef(false)
   const [stopBusy, setStopBusy] = useState(false)
+  const menu = useRef<HTMLDialogElement>(null)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 768px)')
+    const closeMenu = () => menu.current?.close()
+    const closeOnDesktop = () => { if (desktop.matches) closeMenu() }
+    desktop.addEventListener('change', closeOnDesktop)
+    router.events.on('routeChangeStart', closeMenu)
+    return () => {
+      desktop.removeEventListener('change', closeOnDesktop)
+      router.events.off('routeChangeStart', closeMenu)
+    }
+  }, [router.events])
 
   async function refresh(){
     try {
@@ -174,18 +207,9 @@ export default function Layout({children}:{children:ReactNode}){
       <div className="app-shell">
         <aside className="sidebar">
           <Link className="brand" href="/">
-            <span className="brand-mark">N</span>
-            neo<span className="brand-accent">desk</span>
-            <span className="kotak-neo-badge">Neo</span>
+            NeoDesk
           </Link>
-          <div className="nav-label">YOUR WORKSPACE</div>
-          <nav>
-            {routes.map(([url, label, Icon]) => (
-              <Link key={url} href={url} className={(router.pathname + '/' === url || router.pathname === url) ? 'selected' : ''}>
-                <Icon size={18}/>{label}
-              </Link>
-            ))}
-          </nav>
+          <WorkspaceNav pathname={router.pathname}/>
           <div className="sidebar-bottom">
             <div className="account-avatar">{initials}</div>
             <div>
@@ -197,8 +221,29 @@ export default function Layout({children}:{children:ReactNode}){
             </button>
           </div>
         </aside>
+        <dialog
+          ref={menu}
+          id="workspace-menu"
+          className="workspace-menu"
+          aria-labelledby="workspace-menu-title"
+          onClose={() => { setMenuOpen(false); menuButton.current?.focus() }}
+          onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close() }}
+        >
+          <div className="workspace-menu-body">
+            <div className="workspace-menu-heading">
+              <h2 id="workspace-menu-title">NeoDesk</h2>
+              <button type="button" autoFocus onClick={() => menu.current?.close()}>Close</button>
+            </div>
+            <WorkspaceNav pathname={router.pathname} onNavigate={() => menu.current?.close()}/>
+            <button type="button" onClick={() => { menu.current?.close(); void logout() }}>Sign out</button>
+          </div>
+        </dialog>
         <div className="workspace">
           <header className={`topbar ${tradingMode === 'LIVE' ? 'live-mode' : ''}`}>
+            <button type="button" className="workspace-menu-toggle" ref={menuButton} aria-controls="workspace-menu" aria-expanded={menuOpen} onClick={() => {
+              menu.current?.showModal()
+              setMenuOpen(true)
+            }}>Menu</button>
             <div className="topbar-status">
               <span className={`dot ${status?.market_data_source === 'kotak' ? 'green' : 'amber'}`}/>
               {status?.market_data_source === 'kotak' ? (status.market_error ? 'Kotak · quotes unavailable' : 'Kotak · connected') : 'Paper workspace'}
@@ -208,7 +253,7 @@ export default function Layout({children}:{children:ReactNode}){
             <div className="ticker-bar">
               <IndexTickerStrip />
             </div>
-            <div className="topbar-actions" style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+            <div className="topbar-actions">
               {mounted && (
                 <button className="icon-button" aria-label="Toggle Theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} style={{ color: 'var(--muted)' }}>
                   {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
@@ -220,8 +265,8 @@ export default function Layout({children}:{children:ReactNode}){
                 </button>
               )}
               <div className="mode-pills">
-                <button onClick={() => setTradingMode('PAPER')} className={tradingMode === 'PAPER' ? 'selected' : ''}>Paper</button>
-                <button onClick={() => setTradingMode('LIVE')} className={`live-btn ${tradingMode === 'LIVE' ? 'selected' : ''}`}>Kotak account</button>
+                <button onClick={() => setTradingMode('PAPER')} aria-pressed={tradingMode === 'PAPER'} className={tradingMode === 'PAPER' ? 'selected' : ''}>Paper</button>
+                <button onClick={() => setTradingMode('LIVE')} aria-pressed={tradingMode === 'LIVE'} className={`live-btn ${tradingMode === 'LIVE' ? 'selected' : ''}`}>Kotak account</button>
               </div>
             </div>
           </header>
@@ -233,8 +278,8 @@ export default function Layout({children}:{children:ReactNode}){
               </div>
             )}
             {tradingMode === 'LIVE' && (
-              <div className="demo-banner" style={{ background: '#ffe5e5', color: '#c62828', border: '1px solid #ffcdd2' }}>
-                ⚠️ REAL MONEY AT RISK: LIVE TRADING MODE IS ACTIVE. ⚠️
+              <div className="demo-banner live-notice">
+                <strong>Live trading</strong> · Real money at risk
               </div>
             )}
             {children}

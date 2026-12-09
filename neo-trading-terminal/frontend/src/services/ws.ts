@@ -66,7 +66,10 @@ class WebSocketService {
                 const message = JSON.parse(event.data);
                 if (message.type === 'QUOTE' && message.data) {
                     if(message.data.id && Number.isFinite(message.data.ltp) && message.data.ltp>0 && message.data.received_at)
-                        useMarketStore.getState().setQuote(message.data.id, message.data.ltp, message.data.received_at);
+                        {
+                            useMarketStore.getState().setQuote(message.data.id, message.data.ltp, message.data.received_at);
+                            window.dispatchEvent(new CustomEvent("neodesk:quote", { detail: message.data }));
+                        }
                 } else if (message.type === 'SIGNAL' && message.data) {
                     useMarketStore.getState().addSignal(message.data);
                 } else if (message.type === 'RISK_ALERT' && message.data) {

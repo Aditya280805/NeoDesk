@@ -113,7 +113,15 @@ export default function IndexTickerStrip(): JSX.Element {
     let active = true
     const idsToFetch = spotIdsKey.split(',')
 
+    let running = false
+    function onQuote(event: Event) {
+      const q = (event as CustomEvent<Quote>).detail
+      if (idsToFetch.includes(q.id) && q.source === status?.market_data_source) setQuotes(prev => ({...prev,[q.id]:q}))
+    }
+    window.addEventListener('neodesk:quote',onQuote)
     async function pollQuotes() {
+      if (running || document.hidden) return
+      running = true
       try {
         const rows = await api<Quote[]>('/market/quotes', 'POST', { ids: idsToFetch })
         if (!active) return
@@ -132,7 +140,13 @@ export default function IndexTickerStrip(): JSX.Element {
           prevPricesRef.current[q.id] = q.ltp
         }
 
-        setQuotes((prev) => ({ ...prev, ...quotesMap }))
+        setQuotes(prev => {
+          const next = {...prev}
+          for (const q of Object.values(quotesMap)) {
+            if (!next[q.id] || Date.parse(q.received_at) >= Date.parse(next[q.id].received_at)) next[q.id] = q
+          }
+          return next
+        })
 
         if (hasTick) {
           setTickAnimations((prev) => ({ ...prev, ...newTicks }))
@@ -148,14 +162,15 @@ export default function IndexTickerStrip(): JSX.Element {
           }, 1000)
         }
       } catch {
-        // Gracefully ignore periodic polling errors
-      }
+        // Keep the last available price.
+      } finally { running = false }
     }
 
     void pollQuotes()
     const interval = setInterval(pollQuotes, 5000)
     return () => {
       active = false
+      window.removeEventListener('neodesk:quote',onQuote)
       clearInterval(interval)
     }
   }, [spotIdsKey, status?.market_data_source])
@@ -183,7 +198,7 @@ export default function IndexTickerStrip(): JSX.Element {
         const change = q ? formatPointChange(q) : null
 
         const chipContent = (
-          <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#0E1624] border border-[#1D2C42] hover:border-[#2563EB]/60 hover:bg-[#152033] transition-colors shrink-0 cursor-pointer select-none">
+          <div className="index-readout">
             <span className="text-[11px] font-semibold tracking-wider text-slate-300 uppercase">
               {idx.displayName}
             </span>

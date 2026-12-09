@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 import httpx
 from pydantic import SecretStr
 
-from app.brokers.base_broker import BrokerError
+from app.brokers.base_broker import BrokerError, MarketQuotaError
 from app.brokers.kotak_neo.kotak_broker import KotakNeoBroker
 from app.core.config import Instrument
 from app.terminal.catalogue import normalise, quote_token
@@ -26,14 +26,6 @@ SEGMENTS = ('nse_cm', 'bse_cm', 'nse_fo', 'bse_fo')
 
 class MarketDeadlineError(TimeoutError):
     """Internal safe request-budget expiry; SDK timeout messages stay private."""
-
-class MarketQuotaError(BrokerError):
-    """Typed quota signal; retry delay is metadata, never error-text parsing."""
-    def __init__(self,retry_after=60):
-        super().__init__('Kotak rate limit reached. Wait before refreshing; no substitute data was used.')
-        self.retry_after=retry_after
-
-
 
 def parse_master(text, segment):
     reader = csv.DictReader(io.StringIO(text.lstrip('\ufeff')))
@@ -83,6 +75,7 @@ class UserMarketSession:
         self.source = 'kotak' if self.config.market_data_source == 'kotak' and self.config.kotak_consumer_key else 'demo'
         self.last_error = None
         self.last_request = 0.0
+        self.quota_until = 0.0
         self.portfolio_cache = None
         self.generation = str(uuid4())
         self.portfolio_lock = RLock()
@@ -102,6 +95,7 @@ class Market:
         self.config, self.store = config.model_copy(deep=True), store
         self.lock = RLock()
         self.call_lock = RLock()
+        self.pacing_lock = RLock()
         self.user_sessions = {}
         u1_sess = UserMarketSession(self.config)
         self.user_sessions[1] = u1_sess
@@ -248,12 +242,24 @@ class Market:
         finally:
             lock.release()
 
+    def _pace(self, interval, deadline=None):
+        # Reserve starts across both quote snapshots and account/order requests.
+        with self._request_lock(self.pacing_lock, deadline):
+            delay = self.last_request + interval - time.monotonic()
+            if deadline is not None and time.monotonic() + max(0, delay) >= deadline:
+                raise MarketDeadlineError('Portfolio request deadline expired.')
+            if delay > 0:
+                time.sleep(delay)
+            self.last_request = time.monotonic()
+
     def call(self, method, user_id: int = 1, *, deadline_monotonic=None, **kwargs):
         with self._request_lock(self.call_lock, deadline_monotonic):
             with self._request_lock(self.lock, deadline_monotonic):
                 # get_session's nested RLock acquisition is immediate while owned.
                 sess = self.get_session(user_id)
                 broker_to_call = sess.broker if sess.source == 'kotak' else None
+                if time.monotonic() < sess.quota_until:
+                    raise MarketQuotaError(math.ceil(sess.quota_until-time.monotonic()))
                 generation = sess.generation
             if not broker_to_call:
                 raise BrokerError('Connect Kotak in Connections to request broker data.')
@@ -269,13 +275,7 @@ class Market:
             if is_running:
                 raise RuntimeError('Market.call() blocked the event loop. Use run_in_threadpool.')
 
-            delay = (2.0 if method == 'historical_data' else .25) - (time.monotonic() - self.last_request)
-            if deadline_monotonic is not None and time.monotonic()+max(0,delay) >= deadline_monotonic:
-                raise MarketDeadlineError('Portfolio request deadline expired.')
-            if delay > 0:
-                time.sleep(delay)
-            if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
-                raise MarketDeadlineError('Portfolio request deadline expired.')
+            self._pace(2.0 if method == 'historical_data' else .25, deadline_monotonic)
             try:
                 result = getattr(broker_to_call._sdk(), method)(**kwargs)
                 if method in ('holdings','positions','order_report','limits','trade_report'):
@@ -287,7 +287,9 @@ class Market:
                     return empty
                 if isinstance(result, dict) and ('rate limit' in str(result.get('error', '')).lower() or str(result.get('stCode',result.get('status_code','')))=='429'):
                     headers=result.get('headers') if isinstance(result.get('headers'),dict) else {}
-                    raise MarketQuotaError(headers.get('Retry-After',headers.get('retry-after',60)))
+                    quota = MarketQuotaError(headers.get('Retry-After',headers.get('retry-after',60)))
+                    sess.quota_until = time.monotonic() + quota.retry_after
+                    raise quota
                 if isinstance(result, dict) and result.get('error') == 'Service temporarily unavailable':
                     raise BrokerError('Kotak market-data service is temporarily unavailable. Please try later.')
                 if isinstance(result, dict) and (any(result.get(k) for k in ('error', 'Error', 'Error Message', 'fault')) or str(result.get('stat', result.get('status', ''))).lower() in ('error','failed','not_ok') or str(result.get('stCode', '200')) in ('401','403')):
@@ -364,10 +366,14 @@ class Market:
                 raise RuntimeError('Market.quotes() blocked the event loop. Use run_in_threadpool.')
 
             try:
-                delay=.25-(time.monotonic()-self.last_request)
-                if delay>0:
-                    time.sleep(delay)
-                rows = broker_to_use.get_quotes(strict=False)
+                self._pace(.25)
+                if time.monotonic() < sess.quota_until:
+                    raise MarketQuotaError(math.ceil(sess.quota_until-time.monotonic()))
+                try:
+                    rows = broker_to_use.get_quotes(strict=False)
+                except MarketQuotaError as quota:
+                    sess.quota_until = time.monotonic() + quota.retry_after
+                    raise
                 rows = [{**q, 'id': ids_by_token[(q['exchange_segment'],q['instrument_token'])]} for q in rows]
             except BrokerError as exc:
                 sess.last_error = str(exc)

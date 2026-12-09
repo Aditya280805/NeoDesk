@@ -1,11 +1,22 @@
 import Link from 'next/link'
 import { ArrowUpRight, Search, Star } from 'lucide-react'
 import { Instrument, money, Quote } from '@/lib/api'
-import { companyName, exchangeName, kindName } from '@/lib/instruments'
+import { companyName, exchangeName } from '@/lib/instruments'
 import { useMarketStore } from '@/stores/marketStore'
 import CompanyLabel from './CompanyLabel'
 
-export default function MarketTable({items,quotes,watch,onWatch,loading=false}:{items:Instrument[];quotes:Record<string,Quote>;watch:Instrument[];onWatch:(i:Instrument)=>void;loading?:boolean}){
+function DayRange({quote}:{quote?:Quote}) {
+  const low = quote?.ohlc?.low
+  const high = quote?.ohlc?.high
+  if (!quote || low == null || high == null || low <= 0 || high < low) return <span className="muted">—</span>
+  const position = high === low ? 50 : Math.max(0, Math.min(100, (quote.ltp - low) / (high - low) * 100))
+  return <span className="day-range" aria-label={`Day low ${money(low)}, high ${money(high)}, last price ${money(quote.ltp)}`}>
+    <span className="range-track" aria-hidden="true"><i style={{left: position + '%'}}/></span>
+    <small>{money(low)} – {money(high)}</small>
+  </span>
+}
+
+export default function MarketTable({items,quotes,watch,onWatch,loading=false,watchPending=false}:{items:Instrument[];quotes:Record<string,Quote>;watch:Instrument[];onWatch:(i:Instrument)=>void;loading?:boolean;watchPending?:boolean}){
   const openOrderDrawer = useMarketStore(s => s.openOrderDrawer)
 
   return (
@@ -15,14 +26,14 @@ export default function MarketTable({items,quotes,watch,onWatch,loading=false}:{
           <tr>
             <th><span className="sr-only">Watchlist</span></th>
             <th>Company</th>
-            <th>Market</th>
+            <th>Day range</th>
             <th className="numeric">Last price</th>
             <th className="numeric">Change</th>
             <th><span className="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
-          {loading ? (
+          {loading && !items.length ? (
             Array.from({length: 5}, (_, n) => (
               <tr key={n} className="market-skeleton">
                 <td colSpan={6}><span/></td>
@@ -37,8 +48,9 @@ export default function MarketTable({items,quotes,watch,onWatch,loading=false}:{
                   <td className="watch-cell">
                     <button
                       className={`star ${saved ? 'on' : ''}`}
-                      aria-label={`${saved ? 'Remove' : 'Add'} ${companyName(i)} ${saved ? 'from' : 'to'} watchlist`}
+                      aria-label={`${saved ? 'Remove' : 'Add'} ${companyName(i)} (${exchangeName(i.exchange)}) ${saved ? 'from' : 'to'} watchlist`}
                       aria-pressed={saved}
+                      aria-disabled={watchPending}
                       onClick={() => onWatch(i)}
                     >
                       <Star size={16}/>
@@ -46,17 +58,16 @@ export default function MarketTable({items,quotes,watch,onWatch,loading=false}:{
                   </td>
                   <td>
                     <Link className="company-link" href={`/instrument/?instrument=${encodeURIComponent(i.id)}`}>
-                      <CompanyLabel instrument={i}/>
+                      <CompanyLabel instrument={i} avatar={false}/>
                     </Link>
                   </td>
                   <td>
-                    <span className="market-exchange">{exchangeName(i.exchange)}</span>
-                    <small className="market-kind">{kindName(i.kind)}</small>
+                    <DayRange quote={quote}/>
                   </td>
                   <td className="numeric market-price">{money(quote?.ltp)}</td>
                   <td className="numeric">
                     <span
-                      className={`market-change ${quote ? (quote.change_pct > 0 ? 'positive bg-emerald-500/10 text-[#00D09C]' : quote.change_pct < 0 ? 'negative bg-red-500/10 text-[#FF4757]' : 'muted') : 'muted'}`}
+                      className={`market-change ${quote ? (quote.change_pct > 0 ? 'positive ' : quote.change_pct < 0 ? 'negative ' : 'muted') : 'muted'}`}
                     >
                       {quote ? `${quote.change_pct > 0 ? '+' : ''}${quote.change_pct.toFixed(2)}%` : '—'}
                     </span>

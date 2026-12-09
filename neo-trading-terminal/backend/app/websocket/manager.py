@@ -14,11 +14,7 @@ class ConnectionManager:
         await websocket.accept()
         self.active_connections.append(websocket)
         self.user_ids[websocket] = user_id
-        for quote in self.last_quotes.get(user_id, {}).values():
-            try:
-                await websocket.send_text(json.dumps({'type': 'QUOTE', 'data': quote}))
-            except Exception:
-                pass
+        # Visible views request an initial snapshot through the quote endpoint.
 
     def disconnect(self, websocket: WebSocket):
         self.user_ids.pop(websocket,None)

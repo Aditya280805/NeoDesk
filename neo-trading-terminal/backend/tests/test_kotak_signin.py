@@ -197,3 +197,22 @@ def test_paper_price_sources_are_independent_per_user(setup):
     with store.connect() as db:
         assert db.execute("SELECT value FROM metadata WHERE key='paper_source:2'").fetchone()[0]=='demo'
         assert db.execute("SELECT value FROM metadata WHERE key='paper_source:3'").fetchone()[0]=='kotak'
+
+def test_quotes_honor_kotak_retry_after_across_account_reads(setup):
+    from app.terminal.market import Market, MarketQuotaError
+    app, sdks = setup
+    with TestClient(app) as client:
+        uid = login(client).json()['user']['id']
+        market = app.state.market
+        sdk = sdks['ALICE']
+        sdk.quotes.return_value = {'stCode': 429, 'headers': {'Retry-After': '37'}}
+        with pytest.raises(MarketQuotaError) as limited:
+            Market.quotes(market, ['nse_cm|1333'], user_id=uid)
+        assert limited.value.retry_after == 37
+        before = sdk.limits.call_count
+        with pytest.raises(MarketQuotaError):
+            market.call('limits', user_id=uid)
+        with pytest.raises(MarketQuotaError):
+            Market.quotes(market, ['nse_cm|1333'], user_id=uid)
+        assert sdk.limits.call_count == before
+        assert sdk.quotes.call_count == 1

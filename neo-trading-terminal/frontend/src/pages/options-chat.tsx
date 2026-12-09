@@ -770,7 +770,6 @@ export default function OptionsChat() {
   return <>
     <div className="page-heading">
       <div>
-        <p className="eyebrow">YOUR OPTIONS RESEARCH COMPANION</p>
         <h1>Options chat<span className="accent">.</span></h1>
         <p>Ask about premiums, volume, open interest, portfolio evidence, or deterministic portfolio risk.</p>
       </div>
@@ -851,7 +850,11 @@ export default function OptionsChat() {
     <div className="options-chat-layout">
       <section className="panel options-conversation" aria-label="Options conversation">
         <div className="section-heading">
-          <h2><MessageCircle size={18} /> {activeMeta.heading}</h2>
+          <div>
+            <h2><MessageCircle size={18} /> {activeMeta.heading}</h2>
+            {context.underlying && <p className="options-research-context">{context.underlying} · {context.exchange.startsWith('bse') ? 'BSE F&O' : 'NSE F&O'}{context.expiry ? ' · ' + context.expiry : ''}</p>}
+            <a className="text-link options-snapshot-jump" href="#market-snapshot">View evidence</a>
+          </div>
           <button
             type="button"
             disabled={disabled || (!turns.length && !scopeChangeConflict && !conversationId)}
@@ -1020,7 +1023,7 @@ export default function OptionsChat() {
         </form>
       </section>
 
-      <aside className="panel options-snapshot" aria-label="Latest option snapshot">
+      <aside id="market-snapshot" className="panel options-snapshot" aria-label="Latest option snapshot">
         <div className="section-heading">
           <h2>{asideTitle}</h2>
           <span className={`badge ${stale || snapshotError ? 'amber' : ''}`}>

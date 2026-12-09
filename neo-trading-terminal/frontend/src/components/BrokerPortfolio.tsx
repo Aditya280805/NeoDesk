@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { RefreshCw, Wallet } from 'lucide-react'
+import { Wallet } from 'lucide-react'
 import { api, failure, Instrument, money } from '@/lib/api'
 import InstrumentPicker from './InstrumentPicker'
 import TradeTicket from './TradeTicket'
@@ -53,33 +53,52 @@ type Portfolio = {
 }
 
 export default function BrokerPortfolio() {
-  const [data, setData] = useState<Portfolio | null>(null)
+  const [snapshot, setData] = useState<Portfolio | null>(null)
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
   const [tab, setTab] = useState<'holdings' | 'positions' | 'orders'>('holdings')
   const [instrument, setInstrument] = useState<Instrument | null>(null)
   const [ticketSide, setTicketSide] = useState<'BUY' | 'SELL'>('BUY')
   const [ticketQty, setTicketQty] = useState<number | undefined>(undefined)
   const [cancelling, setCancelling] = useState<string | null>(null)
 
-  const { quotes } = useQuotes(instrument ? [instrument.id] : [])
+  const ids = [...(instrument ? [instrument.id] : []), ...(snapshot?.holdings ?? []), ...(snapshot?.positions ?? [])]
+    .map(item => typeof item === 'string' ? item : item.instrument_id).filter((id): id is string => Boolean(id))
+  const { quotes } = useQuotes(ids)
+  const priceFor = (row: Position) => {
+    const quote = row.instrument_id && quotes[row.instrument_id]
+    return quote && quote.source === 'kotak' && Date.parse(quote.received_at) >= Date.parse(snapshot!.synced_at)
+      ? quote.ltp : row.ltp
+  }
+  let holdingsChange = 0
+  const holdings = snapshot?.holdings.map(row => {
+    const ltp = priceFor(row)
+    if (ltp == null || ltp === row.ltp || row.current_value == null || row.quantity == null) return row
+    const change = ltp * row.quantity - row.current_value
+    holdingsChange += change
+    return {...row, ltp, current_value: row.current_value == null ? null : row.current_value + change,
+      pnl: row.pnl == null ? null : row.pnl + change}
+  }) ?? []
+  const data = snapshot && {...snapshot, holdings,
+    holdings_value: snapshot.holdings_value == null ? null : snapshot.holdings_value + holdingsChange,
+    holdings_pnl: snapshot.holdings_pnl == null ? null : snapshot.holdings_pnl + holdingsChange,
+    positions: snapshot.positions.map(row => ({...row, ltp: priceFor(row)}))}
+
 
   async function refresh(force = false) {
-    setLoading(true)
     try {
       setData(await api<Portfolio>(`/live${force ? '?refresh=true' : ''}`))
       setError('')
     } catch (e) {
       setError(failure(e))
-    } finally {
-      setLoading(false)
     }
   }
 
   useEffect(() => {
     let active = true, running = false
+    let timer: ReturnType<typeof setTimeout>
     async function load() {
-      if (running) return
+      if (running || document.hidden) return
+      clearTimeout(timer)
       running = true
       try {
         const next = await api<Portfolio>('/live')
@@ -91,13 +110,15 @@ export default function BrokerPortfolio() {
         if (active) setError(failure(e))
       } finally {
         running = false
+        if (active) timer = setTimeout(load, 15000)
       }
     }
     void load()
-    const timer = setInterval(load, 15000)
+    document.addEventListener('visibilitychange', load)
     return () => {
       active = false
-      clearInterval(timer)
+      document.removeEventListener('visibilitychange', load)
+      clearTimeout(timer)
     }
   }, [])
 
@@ -146,10 +167,7 @@ export default function BrokerPortfolio() {
           </h1>
           <p>Your delivery investments, open positions and orders in one place.</p>
         </div>
-        <button onClick={() => void refresh(true)} disabled={loading}>
-          <RefreshCw size={15} />
-          {loading ? 'Syncing…' : 'Refresh portfolio'}
-        </button>
+
       </div>
 
       <div className="metrics workstation-metrics">
@@ -172,7 +190,7 @@ export default function BrokerPortfolio() {
         {data
           ? `Last synced ${new Date(data.synced_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST · refreshes every 15 seconds`
           : error
-          ? 'Portfolio sync failed. Use Refresh to retry.'
+          ? 'Portfolio sync failed. Retrying automatically.'
           : 'Loading your Kotak portfolio…'}{' '}
         · Margin used {money(data?.reserved)}
       </p>
@@ -227,10 +245,10 @@ export default function BrokerPortfolio() {
             {!data ? (
               <div className="empty-state">
                 <Wallet size={27} />
-                {error ? 'Portfolio could not be loaded. Use Refresh to retry.' : 'Syncing your broker account…'}
+                {error ? 'Portfolio could not be loaded. Retrying automatically.' : 'Syncing your broker account…'}
               </div>
             ) : data.section_errors?.[tab] ? (
-              <div className="empty-state">This section could not be retrieved from Kotak. Use Refresh to retry.</div>
+              <div className="empty-state">This section could not be retrieved from Kotak. Retrying automatically.</div>
             ) : tab === 'orders' ? (
               <>
                 <div className="table-scroll">

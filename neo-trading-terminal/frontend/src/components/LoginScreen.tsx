@@ -44,24 +44,24 @@ export default function LoginScreen({onSignedIn,checking=false,message=''}:{onSi
 
   return <main className="auth-page">
     <section className="auth-story"><Link className="brand" href="/"><span className="brand-mark">N</span>neo<span>desk</span></Link>
-      <div className="auth-story-body"><span className="auth-eyebrow">YOUR INDIAN MARKET WORKSPACE</span><h1>One sign-in.<br/>Your whole portfolio.</h1><p>Bring your Kotak Neo holdings, positions and orders into one focused active trading workspace.</p>
-        <div className="auth-benefit"><Wallet size={22}/><div><strong>Your portfolio, ready on arrival</strong><span>Holdings and account balances sync when you sign in.</span></div></div>
+      <div className="auth-story-body"><h1>NeoDesk trading terminal</h1><p>Explore Indian markets, research strategies, and manage your portfolio.</p>
+        <div className="auth-benefit"><Wallet size={22}/><div><strong>Portfolio sync</strong><span>Holdings and account balances sync when you sign in to Kotak.</span></div></div>
         <div className="auth-benefit"><KeyRound size={22}/><div><strong>A single connected session</strong><span>Explore stocks, futures and options without entering your details again.</span></div></div>
         <div className="auth-benefit"><ShieldCheck size={22}/><div><strong>A private workspace</strong><span>Your broker account and paper trading balance stay separate.</span></div></div>
       </div><small>Built for NSE & BSE · All amounts in INR</small>
     </section>
     <section className="auth-form-panel"><div className="auth-form-wrap">
-      <div className="auth-tabs" role="tablist">
-        <button type="button" className={`auth-tab ${mode!=='kotak'?'active':''}`} onClick={()=>change('signin')}>
+      <div className="auth-tabs" role="group" aria-label="Account type">
+        <button type="button" aria-pressed={mode!=='kotak'} className={`auth-tab ${mode!=='kotak'?'active':''}`} onClick={()=>change('signin')}>
           Paper Trading (Demo)
         </button>
-        <button type="button" className={`auth-tab ${mode==='kotak'?'active':''}`} onClick={()=>change('kotak')}>
+        <button type="button" aria-pressed={mode==='kotak'} className={`auth-tab ${mode==='kotak'?'active':''}`} onClick={()=>change('kotak')}>
           Kotak Neo (Live Broker)
         </button>
       </div>
 
       <span className="auth-status"><span className="dot green"/>{mode==='kotak'?'KOTAK NEO CONNECTION':'NEODESK PRACTICE ACCOUNT'}</span>
-      <h2>{mode==='kotak'?'Welcome to NeoDesk':mode==='signup'?'Create a practice account':'Welcome to NeoDesk Terminal'}</h2>
+      <h2>{mode==='kotak'?'Connect to Kotak Neo':mode==='signup'?'Create a practice account':'Sign in to paper trading'}</h2>
       <p className="auth-description">{mode==='kotak'?'Sign in once with your Kotak Trade API credentials to sync your live portfolio.': 'Sign in with your practice account to test the Kotak Neo active trader terminal.'}</p>
 
       {checking?<div className="auth-loading" role="status"><span className="spinner"/>Checking your session…</div>:<>

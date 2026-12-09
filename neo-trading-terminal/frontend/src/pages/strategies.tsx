@@ -96,7 +96,6 @@ export default function Strategies() {
     const form = e.currentTarget.closest('form')
     if (!form) return
     const f = new FormData(form)
-    
     setBusy(true)
     try {
       await api('/strategies/deploy', 'POST', {
@@ -140,7 +139,6 @@ export default function Strategies() {
     <>
       <div className="page-heading">
         <div>
-          <p className="eyebrow">TURN AN IDEA INTO A TEST</p>
           <h1>Strategy lab<span className="accent">.</span></h1>
           <p>Explore a moving-average strategy and deploy it live.</p>
         </div>
@@ -203,7 +201,7 @@ export default function Strategies() {
         </section>
       )}
 
-      <div className="two-columns">
+      <div className="strategy-configuration">
         <section className="panel padded">
           <h2>SMA crossover strategy</h2>
           <InstrumentPicker onSelect={setInstrument} />
@@ -219,48 +217,13 @@ export default function Strategies() {
               <label>Slippage per side (basis points)<input name="slip" type="number" min="0" max="100" defaultValue="5" /></label>
             </div>
             <div className="button-row">
-              <button type="submit" disabled={!instrument || busy}>{busy ? 'Running…' : 'Run backtest →'}</button>
+              <button type="submit" disabled={!instrument || busy}>{busy ? 'Running…' : 'Run backtest'}</button>
               <button type="button" className="primary" onClick={deploy} disabled={!instrument || busy || tradingMode==='LIVE'} title={tradingMode==='LIVE'?'Automated live execution is unavailable. Use a reviewed manual order.':undefined}>
                 {tradingMode==='LIVE'?'Live algorithms unavailable':'Save paper strategy'}
               </button>
             </div>
           </form>
           {error && <p className="error">{error}</p>}
-        </section>
-        
-        <section className="panel padded">
-          <h2>Live Feed</h2>
-          <div className="feed-container" style={{ maxHeight: '400px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-            {riskAlerts.map((alert, i) => (
-              <div key={`risk-${i}`} className="alert-item" style={{ padding: '0.5rem', borderLeft: '4px solid #ff4444', backgroundColor: 'rgba(255, 68, 68, 0.1)' }}>
-                <strong>RISK ALERT:</strong> {JSON.stringify(alert)}
-              </div>
-            ))}
-            {signals.map((signal, i) => (
-              <div key={`sig-${i}`} className="signal-item" style={{ padding: '0.5rem', borderLeft: '4px solid #00C851', backgroundColor: 'rgba(0, 200, 81, 0.1)' }}>
-                <strong>SIGNAL:</strong> {JSON.stringify(signal)}
-              </div>
-            ))}
-            {riskAlerts.length === 0 && signals.length === 0 && (
-              <p className="fine-print">No live signals or alerts yet.</p>
-            )}
-          </div>
-        </section>
-      </div>
-
-      <div className="two-columns">
-        <section className="panel padded" style={{ gridColumn: 'span 2' }}>
-          <h2>TradingView & your algorithms</h2>
-          <p>These charts use TradingView’s open-source Lightweight Charts library with our own Kotak data and indicator calculations.</p>
-          <p>Pine Script strategies run on tradingview.com. This embedded chart does not include Pine’s runtime or Strategy Tester.</p>
-          <ul className="notes">
-            <li>Use Pine Editor and Strategy Tester on TradingView for your existing Pine algorithms.</li>
-            <li>This lab supports a configurable SMA crossover using historical candles.</li>
-            <li>RSI 14 and SMA 20/50/200 are available on our Charts page.</li>
-            <li>Alert webhooks are a future integration; this app does not accept or execute TradingView alerts.</li>
-          </ul>
-          <a className="text-link" href="https://www.tradingview.com/chart/" target="_blank" rel="noreferrer">Open TradingView ↗</a>
-          <p className="fine-print">DMA means a moving average of daily closes here. If you mean displaced moving average, that is a separate indicator.</p>
         </section>
       </div>
 
@@ -310,6 +273,40 @@ export default function Strategies() {
           </section>
         </>
       )}
+      <div className="two-columns strategy-secondary">
+        <section className="panel padded">
+          <h2>Execution activity</h2>
+          <div className="feed-container" style={{ maxHeight: '400px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            {riskAlerts.map((alert, i) => (
+              <div key={`risk-${i}`} className="alert-item" style={{ padding: '0.5rem', borderLeft: '4px solid #ff4444', backgroundColor: 'rgba(255, 68, 68, 0.1)' }}>
+                <strong>RISK ALERT:</strong> {JSON.stringify(alert)}
+              </div>
+            ))}
+            {signals.map((signal, i) => (
+              <div key={`sig-${i}`} className="signal-item" style={{ padding: '0.5rem', borderLeft: '4px solid #00C851', backgroundColor: 'rgba(0, 200, 81, 0.1)' }}>
+                <strong>SIGNAL:</strong> {JSON.stringify(signal)}
+              </div>
+            ))}
+            {riskAlerts.length === 0 && signals.length === 0 && (
+              <p className="fine-print">No live signals or alerts yet.</p>
+            )}
+          </div>
+        </section>
+
+        <section className="panel padded">
+          <h2>TradingView & your algorithms</h2>
+          <p>These charts use TradingView’s open-source Lightweight Charts library with our own Kotak data and indicator calculations.</p>
+          <p>Pine Script strategies run on tradingview.com. This embedded chart does not include Pine’s runtime or Strategy Tester.</p>
+          <ul className="notes">
+            <li>Use Pine Editor and Strategy Tester on TradingView for your existing Pine algorithms.</li>
+            <li>This lab supports a configurable SMA crossover using historical candles.</li>
+            <li>RSI 14 and SMA 20/50/200 are available on our Charts page.</li>
+            <li>Alert webhooks are a future integration; this app does not accept or execute TradingView alerts.</li>
+          </ul>
+          <a className="text-link" href="https://www.tradingview.com/chart/" target="_blank" rel="noreferrer">Open TradingView ↗</a>
+          <p className="fine-print">DMA means a moving average of daily closes here. If you mean displaced moving average, that is a separate indicator.</p>
+        </section>
+      </div>
     </>
   )
 }

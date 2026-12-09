@@ -67,8 +67,8 @@ def unwatch(request: Request, identifier: str):
     return request.app.state.store.watchlist(user_id)
 
 @market_router.post('/api/market/quotes')
-def quotes(request: Request, body: QuoteRequest):
-    return request.app.state.market.quotes(body.ids,user_id=get_user_id(request))
+async def quotes(request: Request, body: QuoteRequest):
+    return await request.app.state.feeds.quotes(body.ids, get_user_id(request))
 
 @market_router.get('/api/market/quotes')
 def watch_quotes(request: Request):

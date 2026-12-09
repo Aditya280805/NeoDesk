@@ -2,6 +2,7 @@ import { FormEvent, useState, memo } from 'react'
 import Link from 'next/link'
 import { api, failure, money } from '@/lib/api'
 import { useLiveQuote } from '@/stores/marketStore'
+import { exchangeName } from '@/lib/instruments'
 
 type Leg = {
   instrument: { neoSymbol: string; symbol: string; strikePrice: string; moneyness: string };
@@ -14,7 +15,10 @@ type Chain = {
   put: Leg[];
 }
 
-const OptionRow = memo(function OptionRow({ s, c, p }: { s: string, c?: Leg, p?: Leg }) {
+type ContractSide = 'Calls' | 'Puts'
+type Selection = { leg: Leg; side: ContractSide }
+
+const OptionRow = memo(function OptionRow({ s, c, p, select, selected }: { s: string, c?: Leg, p?: Leg; select: (selection: Selection) => void; selected?: string }) {
   const cLtpLive = useLiveQuote(c?.instrument.neoSymbol)
   const pLtpLive = useLiveQuote(p?.instrument.neoSymbol)
   const cLtp = cLtpLive ?? (c ? Number(c.quote.ltp) : null)
@@ -29,11 +33,11 @@ const OptionRow = memo(function OptionRow({ s, c, p }: { s: string, c?: Leg, p?:
       <td className={cMoneyness}>{c?.quote.volume?.toLocaleString('en-IN') ?? '—'}</td>
       <td className={`positive ${cMoneyness} ${cLtpLive ? 'live-tick' : ''}`}>{cLtp != null ? money(cLtp) : '—'}</td>
       <td className={cMoneyness}>
-        {c && <Link className="text-link" href={`/instrument/?instrument=${encodeURIComponent(c.instrument.neoSymbol)}`}>Trade ↗</Link>}
+        {c && <button type="button" aria-label={`Inspect ${s} call`} aria-pressed={selected === c.instrument.neoSymbol} onClick={() => select({leg:c,side:'Calls'})}>Inspect</button>}
       </td>
       <td className="strike">{s}</td>
       <td className={pMoneyness}>
-        {p && <Link className="text-link" href={`/instrument/?instrument=${encodeURIComponent(p.instrument.neoSymbol)}`}>Trade ↗</Link>}
+        {p && <button type="button" aria-label={`Inspect ${s} put`} aria-pressed={selected === p.instrument.neoSymbol} onClick={() => select({leg:p,side:'Puts'})}>Inspect</button>}
       </td>
       <td className={`negative ${pMoneyness} ${pLtpLive ? 'live-tick' : ''}`}>{pLtp != null ? money(pLtp) : '—'}</td>
       <td className={pMoneyness}>{p?.quote.volume?.toLocaleString('en-IN') ?? '—'}</td>
@@ -50,17 +54,20 @@ export default function Options() {
   const [chain, setChain] = useState<Chain | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [mobileSide, setMobileSide] = useState<ContractSide>('Calls')
+  const [selected, setSelected] = useState<Selection | null>(null)
 
   async function load(e: FormEvent) {
     e.preventDefault()
+    if (busy) return
     setBusy(true)
     setError('')
-    setChain(null)
     try {
       const exp = await api<{ expiries: string[] }>(`/market/expiries?underlying=${encodeURIComponent(underlying)}&exchange=${exchange}`)
       setExpiries(exp.expiries)
       const r = await api<Chain>(`/market/chain?underlying=${encodeURIComponent(underlying)}&exchange=${exchange}${expiry ? `&expiry=${expiry}` : ''}`)
       setChain(r)
+      setSelected(null)
     } catch (e) {
       setError(failure(e))
     } finally {
@@ -74,41 +81,44 @@ export default function Options() {
     <>
       <div className="page-heading">
         <div>
-          <p className="eyebrow">A VIEW ACROSS THE STRIKES</p>
-          <h1>Option chain<span className="accent">.</span></h1>
+          <h1>Option chain</h1>
           <p>Calls, puts, premiums and open interest from Kotak.</p>
         </div>
-        <span className="badge">BROKER SNAPSHOT</span>
+
       </div>
-      <section className="panel">
-        <form className="toolbar" onSubmit={load}>
+      <section className="panel option-chain-panel">
+        <form className="toolbar" onSubmit={load} aria-busy={busy}>
           <label>Underlying
-            <input value={underlying} onChange={e => { setUnderlying(e.target.value.toUpperCase()); setExpiry(''); setExpiries([]); setChain(null) }} placeholder="NIFTY, BANKNIFTY, RELIANCE" required />
+            <input disabled={busy} value={underlying} onChange={e => { setUnderlying(e.target.value.toUpperCase()); setExpiry(''); setExpiries([]); setChain(null); setSelected(null) }} placeholder="NIFTY, BANKNIFTY, RELIANCE" required />
           </label>
           <label>Exchange
-            <select value={exchange} onChange={e => { setExchange(e.target.value); setExpiry(''); setExpiries([]); setChain(null) }}>
+            <select disabled={busy} value={exchange} onChange={e => { setExchange(e.target.value); setExpiry(''); setExpiries([]); setChain(null); setSelected(null) }}>
               <option value="nse_fo">NSE F&O</option>
               <option value="bse_fo">BSE F&O</option>
             </select>
           </label>
           <label>Expiry
-            <select value={expiry} onChange={e => setExpiry(e.target.value)}>
+            <select disabled={busy} value={expiry} onChange={e => { setExpiry(e.target.value); setChain(null); setSelected(null) }}>
               <option value="">Nearest available</option>
               {expiries.map(x => <option key={x}>{x}</option>)}
             </select>
           </label>
           <button className="primary" disabled={busy}>{busy ? 'Loading…' : 'Load chain'}</button>
         </form>
-        {error && <p className="error">{error}</p>}
+        {error && <p className="error" role="alert">{chain ? 'Showing the last available chain. ' : ''}{error}</p>}
         {chain && (
           <>
             <div className="chain-heading">
               <span>CALLS</span>
-              <b>{chain.common_data.unlSymbol} · {chain.common_data.expiryDt} · Lot {chain.common_data.mktLot}</b>
+              <b>{chain.common_data.unlSymbol} · {exchangeName(exchange)} · {chain.common_data.expiryDt} · Lot {chain.common_data.mktLot}</b>
               <span>PUTS</span>
             </div>
-            <div className="table-scroll">
-              <table>
+            <div className="chain-mobile-side" role="group" aria-label="Contract side">
+              {(['Calls', 'Puts'] as const).map(side => <button type="button" key={side} aria-pressed={mobileSide === side} onClick={() => { setMobileSide(side); setSelected(null) }}>{side}</button>)}
+            </div>
+            <div className="chain-layout">
+            <div className="table-scroll" tabIndex={0} role="region" aria-label="Option chain strikes">
+              <table className={mobileSide === 'Calls' ? 'chain-show-calls' : 'chain-show-puts'}>
                 <thead>
                   <tr>
                     <th>CALL OI</th>
@@ -126,10 +136,25 @@ export default function Options() {
                   {strikes.map(s => {
                     const c = chain.call.find(l => l.instrument.strikePrice === s)
                     const p = chain.put.find(l => l.instrument.strikePrice === s)
-                    return <OptionRow key={s} s={s} c={c} p={p} />
+                    return <OptionRow key={s} s={s} c={c} p={p} select={setSelected} selected={selected?.leg.instrument.neoSymbol} />
                   })}
                 </tbody>
               </table>
+            </div>
+            {selected && <aside className="chain-selection" aria-label="Selected contract">
+              <div className="chain-selection-heading">
+                <h2>{selected.leg.instrument.symbol}</h2>
+                <button type="button" onClick={() => setSelected(null)}>Close</button>
+              </div>
+              <p>{chain.common_data.unlSymbol} · {exchangeName(exchange)} · {chain.common_data.expiryDt}</p>
+              <p>{selected.leg.instrument.strikePrice} {selected.side === 'Calls' ? 'call' : 'put'} · Lot {chain.common_data.mktLot}</p>
+              <dl className="contract-quote">
+                <div><dt>Snapshot price</dt><dd>{money(Number(selected.leg.quote.ltp))}</dd></div>
+                <div><dt>Volume</dt><dd>{selected.leg.quote.volume?.toLocaleString('en-IN') ?? '—'}</dd></div>
+                <div><dt>Open interest</dt><dd>{selected.leg.openInterest.current.toLocaleString('en-IN')}</dd></div>
+              </dl>
+              <Link className="text-link" href={`/instrument/?instrument=${encodeURIComponent(selected.leg.instrument.neoSymbol)}`}>Open instrument ↗</Link>
+            </aside>}
             </div>
           </>
         )}

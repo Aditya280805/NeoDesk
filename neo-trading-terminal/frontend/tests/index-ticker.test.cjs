@@ -12,12 +12,13 @@ test('IndexTickerStrip source defines index mapping and polling interval', () =>
   assert.match(content, /market\/quotes/i, 'IndexTickerStrip must poll market quotes')
 })
 
-test('IndexTickerStrip adheres to Kotak Neo dark navy theme tokens and styles', () => {
+test('IndexTickerStrip uses the shared terminal theme and stays scrollable', () => {
   const filePath = path.join(__dirname, '../src/components/IndexTickerStrip.tsx')
   assert.ok(fs.existsSync(filePath), 'IndexTickerStrip.tsx must exist')
   const content = fs.readFileSync(filePath, 'utf8')
-  assert.match(content, /#0E1624/i, 'Must use Kotak Neo surface dark navy #0E1624')
-  assert.match(content, /#1D2C42/i, 'Must use Kotak Neo line #1D2C42')
+  const css = fs.readFileSync(path.join(__dirname, '../src/styles/workspace.css'), 'utf8')
+  assert.match(content, /className="index-readout"/)
+  assert.match(css, /\.index-readout\s*\{[^}]*var\(--line\)/)
   assert.match(content, /live-tick/i, 'Must include live-tick class for tick pulse')
   assert.match(content, /overflow-x-auto/i, 'Must support horizontal scroll for responsiveness')
   assert.match(content, /\/instrument\/\?instrument=/i, 'Must route to instrument page on click')
