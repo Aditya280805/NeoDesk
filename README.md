@@ -530,8 +530,3 @@ TRADING/
 - [Kotak SDK & Market Data Documentation](neo-trading-terminal/docs/DATA_AND_TRADINGVIEW.md)
 - [Render Cloud Deployment Guide](neo-trading-terminal/docs/DEPLOY_RENDER.md)
 
----
-
-## 📜 License
-
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
