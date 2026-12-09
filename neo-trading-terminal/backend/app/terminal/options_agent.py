@@ -677,6 +677,11 @@ class OptionsAgent:
                     stage_started = time.monotonic()
                     try:
                         result = await agent.arun(prompt)
+                        # The model has produced an output even when citation
+                        # validation rejects it. Record that boundary in the
+                        # sanitized run trace so failed runs accurately show
+                        # how far execution progressed.
+                        detail['stages'].append('output')
                         answer, references = await self._validated_or_repair(agent, prompt, scope, report_mode, snapshot, definition, result.content, detail)
                     finally:
                         await close_agent_model(agent)
@@ -685,8 +690,6 @@ class OptionsAgent:
                     detail['tool_calls'] = self.mcp.capabilities[connection.token].calls
                     if getattr(result, 'status', None) is not None and result.status.value != 'COMPLETED':
                         raise ValueError('Agent did not complete')
-                    detail['stages'].append('output')
-
                     metrics = getattr(result, 'metrics', None)
                     detail['tokens'] = {k: getattr(metrics, k, None) for k in ('input_tokens', 'output_tokens', 'reasoning_tokens', 'total_tokens')}
                 reply = await self._persist_and_format_reply(
