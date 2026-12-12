@@ -1,3 +1,4 @@
+import PageHeader from '@/components/PageHeader'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Search } from 'lucide-react'
@@ -15,7 +16,7 @@ export default function Indices(){
   useEffect(()=>{let active=true;api<IndexItem[]>('/indices').then(r=>{if(active){setIndices(r);setError('')}}).catch(e=>{if(active)setError(failure(e))}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[status?.catalogue.updated_at])
   const term=query.toLowerCase().replace(/\s/g,'')
   const visible=indices.filter(i=>(i.name+i.symbol).toLowerCase().replace(/\s/g,'').includes(term))
-  return <><div className="page-heading"><div><h1>Indices &amp; F&amp;O</h1><p>{updatedAt ? `Quotes fetched ${updatedAt} IST` : 'NSE and BSE index levels and derivatives'}</p></div></div>
+  return <><PageHeader title="Indices & F&O" description={updatedAt ? `Quotes fetched ${updatedAt} IST` : 'NSE and BSE index levels and derivatives'} />
     <div className="discovery-search"><Search size={22}/><input aria-label="Search indices" placeholder="Search Nifty 50, Bank Nifty, Sensex…" value={query} onChange={e=>setQuery(e.target.value)}/></div>
     {(error||quoteError)&&<p className="error">{error||quoteError}</p>}
     <div className="index-grid">{visible.map(i=>{const q=i.spot?quotes[i.spot.id]:undefined;return <Link className="index-card" key={i.id} href={i.spot?`/instrument/?instrument=${encodeURIComponent(i.spot.id)}`:'/connections/'}><span className="index-card-top"><span>{i.name}</span><small>{i.exchange==='nse_fo'?'NSE':'BSE'}</small></span><strong>{money(q?.ltp)}</strong><span className={(q?.change_pct??0)>=0?'positive':'negative'}>{q?`${q.change_pct.toFixed(2)}%`:'Price unavailable'}</span><small>{i.futures_count} futures · {i.options_count.toLocaleString('en-IN')} options →</small></Link>})}</div>
