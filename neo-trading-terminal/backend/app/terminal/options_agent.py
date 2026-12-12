@@ -46,14 +46,20 @@ class OptionsAgent:
         self.refresh_active = set()
         self.routing_limiter = RoutingLimiter(self)
         self.refresh_last = {}
-        self.mcp = OptionsMCP(SnapshotService(market), config.options_mcp_port, portfolio_service=portfolio_service)
+        ranking_db = getattr(config, 'database_url', None) if getattr(config, 'fno_dashboard_enabled', True) else None
+        archive = None
+        if getattr(config, 'options_nse_eod_fallback_enabled', False):
+            from app.terminal.nse_eod_options import NseEodOptions
+            archive = NseEodOptions(getattr(config, "options_nse_eod_archive_dir", None))
+        self.mcp = OptionsMCP(SnapshotService(market, eod_archive=archive), config.options_mcp_port, portfolio_service=portfolio_service,
+                              ranking_dsn=ranking_db.get_secret_value() if ranking_db else None)
         self.ollama_health = None
         self.analytics_capture = None
         if getattr(config,'analytics_tools_enabled',False):
             from .analytics_capture import AnalyticsCaptureService
             from .analytics_runtime import BoundedWork
             from .analytics_store import AnalyticsStore
-            self.analytics_capture = AnalyticsCaptureService(market,AnalyticsStore(store.path),self.mcp.snapshots,
+            self.analytics_capture = AnalyticsCaptureService(market,AnalyticsStore(store.path),SnapshotService(market) if archive else self.mcp.snapshots,
                 portfolio_service,work=BoundedWork(pending=self.mcp.pending),catalogue=store,risk_policy_reader=self.risk_store.get_policy,
                 advisory_enabled=getattr(config,'analytics_advisory_enabled',False))
         with store.connect() as db:
@@ -85,6 +91,7 @@ class OptionsAgent:
     def status(self):
         provider = provider_settings(self.config)
         return {'configured': provider.configured and self.mcp.ready, 'model_configured': provider.configured,
+                'fno_dashboard_enabled': getattr(self.config, 'fno_dashboard_enabled', True),
                 'analytics_tools_enabled': bool(getattr(self.config,'analytics_tools_enabled',False)),
                 'analytics_composite_enabled': bool(getattr(self.config,'analytics_tools_enabled',False) and getattr(self.config,'analytics_composite_enabled',False)),
                 'analytics_advisory_enabled': bool(getattr(self.config,'analytics_tools_enabled',False) and getattr(self.config,'analytics_advisory_enabled',False)),
@@ -334,6 +341,25 @@ class OptionsAgent:
     async def chat(self, user_id, body, *, harness=None, parent_run_id=None):
         context = OptionsContext(underlying=body.underlying, exchange=body.exchange, expiry=body.expiry)
         return await self._run_specialist(user_id, body, specialist_scope('chain', context), context, harness=harness, parent_run_id=parent_run_id)
+
+    async def covered_call_rankings(self, user_id, body):
+        from app.terminal.fno_ranking_answer import ranking_answer
+
+        if not self.mcp.ready or not self.mcp.ranking_dsn:
+            raise HTTPException(503, 'Saved rankings are temporarily unavailable.')
+        query = body.ranking_query()
+        deadline = time.monotonic() + 15
+        try:
+            async with asyncio.timeout_at(deadline):
+                async with self.mcp.connection(user_id, None, str(uuid4()), scope='ranking',
+                                               ranking_query=query, deadline_monotonic=deadline) as connection:
+                    result = await connection.ranking(query)
+        except TimeoutError:
+            raise HTTPException(504, 'The saved ranking request timed out.') from None
+        return {
+            'agent_id': 'options_trading_analysis', 'read_only': True,
+            'answer': ranking_answer(query, result), **result,
+        }
 
     async def portfolio_chat(self, user_id, body, *, harness=None, parent_run_id=None):
         return await self._run_specialist(user_id, body, specialist_scope('portfolio', None), None, harness=harness, parent_run_id=parent_run_id)

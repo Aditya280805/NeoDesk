@@ -2,13 +2,26 @@ import { RiskReport, olderPolicy, reportLabel } from '@/lib/portfolioRisk'
 
 const label = (text: string) => text.replaceAll('_', ' ')
 
+type Finding = RiskReport['findings'][number]
+
+export function findingQuestion(finding: Finding) {
+  const name = label(finding.code)
+  if (!finding.enabled) return `The ${name} check is disabled. What would it measure, and what do I need to configure to enable it?`
+  if (finding.outcome === 'cannot_assess') return `Why can't the ${name} check be assessed for my portfolio, and which inputs are missing?`
+  const unit = finding.unit ?? ''
+  const observed = `${finding.measured ?? 'unavailable'} ${unit}`.trim()
+  const limit = `${finding.limit ?? 'unset'} ${unit}`.trim()
+  return `Explain the ${name} check (${label(finding.outcome)}): observed ${observed} against a limit of ${limit}. What is driving it, and which holdings or positions are involved?`
+}
+
 type Props = {
   report?: RiskReport
   currentRevision?: number
   stale?: boolean
+  onAsk?: (question: string) => void
 }
 
-function RiskFindingDetails({ finding }: { finding: RiskReport['findings'][number] }) {
+function RiskFindingDetails({ finding, onAsk }: { finding: Finding; onAsk?: (question: string) => void }) {
   const hasRatioInputs = finding.numerator !== null || finding.denominator !== null
   const outcomeKey = finding.enabled ? finding.outcome : 'disabled'
   return (
@@ -28,12 +41,13 @@ function RiskFindingDetails({ finding }: { finding: RiskReport['findings'][numbe
       <div className="risk-finding-footer">
         <p className="risk-reasons-text">{finding.reason_codes.map(label).join(' · ')}</p>
         <p className="risk-affected-rows">Affected rows: {finding.affected_row_ids.join(', ') || 'None reported'}</p>
+        {onAsk && <button type="button" className="ask-ai-link" onClick={() => onAsk(findingQuestion(finding))}>Ask about this check</button>}
       </div>
     </article>
   )
 }
 
-export default function PortfolioRiskPanel({ report, currentRevision, stale = false }: Props) {
+export default function PortfolioRiskPanel({ report, currentRevision, stale = false, onAsk }: Props) {
   if (!report) {
     return (
       <section className="portfolio-risk">
@@ -72,7 +86,7 @@ export default function PortfolioRiskPanel({ report, currentRevision, stale = fa
       </div>
 
       <div className="risk-findings-list">
-        {report.findings.map(finding => <RiskFindingDetails key={finding.code} finding={finding} />)}
+        {report.findings.map(finding => <RiskFindingDetails key={finding.code} finding={finding} onAsk={onAsk} />)}
       </div>
 
       <details className="risk-limitations-disclosure">

@@ -41,6 +41,8 @@ function createVmContext(globals = {}) {
     AbortSignal,
     DOMException,
     TextDecoder,
+    URLSearchParams,
+    crypto: require("node:crypto").webcrypto,
     Event,
     ...globals,
   })
@@ -339,134 +341,6 @@ const readyStatus = () => ({
   },
 })
 
-test('explicit Options and trading mode calls chain endpoint and renders chain evidence only', async () => {
-  const h = createHarness()
-  try {
-    h.queue(readyStatus())
-    h.render()
-    await settle()
-
-    let tree = h.render()
-    const select = findScopeSelect(tree)
-    assert.ok(select)
-    const optionValues = treeNodes(select).filter(n => n.type === 'option').map(n => ({ value: n.props.value, text: textOf(n) }))
-    assert.ok(optionValues.some(o => o.value === 'chain' && /Options and trading/i.test(o.text)))
-    assert.ok(optionValues.some(o => o.value === 'portfolio' && /Portfolio analysis/i.test(o.text)))
-    assert.ok(optionValues.some(o => o.value === 'risk' && /Portfolio risk/i.test(o.text)))
-    assert.ok(optionValues.some(o => o.value === 'auto' && /Auto-select/i.test(o.text)))
-
-    select.props.onChange({ target: { value: 'chain' } })
-    tree = h.render()
-    findInputByLabel(tree, 'Underlying').props.onChange({ target: { value: chainFixture.request.underlying } })
-    tree = h.render()
-    findInputByLabel(tree, 'Exchange').props.onChange({ target: { value: chainFixture.request.exchange } })
-    tree = h.render()
-    findInputByLabel(tree, 'Expiry').props.onChange({ target: { value: chainFixture.request.expiry } })
-    tree = h.render()
-    findTextarea(tree).props.onChange({ target: { value: chainFixture.request.message } })
-    tree = h.render()
-
-    h.queue({ status: chainFixture.status_code, data: chainFixture.response })
-    await findForm(tree).props.onSubmit({ preventDefault() {} })
-    await settle()
-
-    const chatCalls = h.requests.filter(r => r.url.includes('/chat'))
-    assert.equal(chatCalls.length, 1)
-    assert.equal(chatCalls[0].url, '/api' + chainFixture.endpoint.replace(/^\/api/, '') + '/stream')
-    assert.equal(chatCalls[0].body.message, chainFixture.request.message)
-    assert.equal(chatCalls[0].body.underlying, chainFixture.request.underlying)
-    assert.equal(chatCalls[0].body.exchange, chainFixture.request.exchange)
-    assert.equal(chatCalls[0].body.expiry, chainFixture.request.expiry)
-
-    const html = h.html(h.render())
-    assert.match(html, new RegExp(chainFixture.response.answer.slice(0, 40)))
-    assert.match(html, /options_trading_analysis/)
-    assert.match(html, /scope: chain/i)
-    assert.match(html, /Kotak snapshot · NIFTY · 26Nov2026/)
-    assert.doesNotMatch(html, /portfolio-evidence/)
-    assert.doesNotMatch(html, /portfolio-risk/)
-  } finally {
-    h.unmount()
-  }
-})
-
-test('explicit Portfolio analysis mode calls portfolio endpoint and renders PortfolioEvidence without risk findings', async () => {
-  const h = createHarness()
-  try {
-    h.queue(readyStatus())
-    h.render()
-    await settle()
-
-    let tree = h.render()
-    findScopeSelect(tree).props.onChange({ target: { value: 'portfolio' } })
-    tree = h.render()
-    assert.equal(findInputByLabel(tree, 'Underlying'), undefined)
-    assert.doesNotMatch(h.html(tree), /data-testid="risk-settings"/)
-
-    findTextarea(tree).props.onChange({ target: { value: portfolioFixture.request.message } })
-    tree = h.render()
-
-    h.queue({ status: portfolioFixture.status_code, data: portfolioFixture.response })
-    await findForm(tree).props.onSubmit({ preventDefault() {} })
-    await settle()
-
-    const chatCalls = h.requests.filter(r => r.url.includes('/chat'))
-    assert.equal(chatCalls.length, 1)
-    assert.equal(chatCalls[0].url, '/api' + portfolioFixture.endpoint.replace(/^\/api/, '') + '/stream')
-    assert.deepEqual(chatCalls[0].body, { message: portfolioFixture.request.message })
-
-    const html = h.html(h.render())
-    assert.match(html, /100000\.00/)
-    assert.match(html, /portfolio_analysis/)
-    assert.match(html, /scope: portfolio/i)
-    assert.match(html, new RegExp(portfolioFixture.response.evidence_ids[0]))
-    assert.match(html, /portfolio-evidence/)
-    assert.doesNotMatch(html, /portfolio-risk/)
-    assert.doesNotMatch(html, /Risk assessment/)
-  } finally {
-    h.unmount()
-  }
-})
-
-test('explicit Portfolio risk mode calls risk endpoint and renders PortfolioRiskPanel without account sections', async () => {
-  const h = createHarness()
-  try {
-    h.queue(readyStatus())
-    h.render()
-    await settle()
-
-    let tree = h.render()
-    findScopeSelect(tree).props.onChange({ target: { value: 'risk' } })
-    tree = h.render()
-    assert.equal(findInputByLabel(tree, 'Underlying'), undefined)
-    assert.match(h.html(tree), /data-testid="risk-settings"/)
-
-    findTextarea(tree).props.onChange({ target: { value: riskFixture.request.message } })
-    tree = h.render()
-
-    h.queue({ status: riskFixture.status_code, data: riskFixture.response })
-    await findForm(tree).props.onSubmit({ preventDefault() {} })
-    await settle()
-
-    const chatCalls = h.requests.filter(r => r.url.includes('/chat'))
-    assert.equal(chatCalls.length, 1)
-    assert.equal(chatCalls[0].url, '/api' + riskFixture.endpoint.replace(/^\/api/, '') + '/stream')
-    assert.deepEqual(chatCalls[0].body, { message: riskFixture.request.message })
-
-    const html = h.html(h.render())
-    assert.match(html, /portfolio_risk/)
-    assert.match(html, /scope: risk/i)
-    assert.match(html, /portfolio-risk/)
-    assert.match(html, /Risk assessment/)
-    assert.match(html, new RegExp(riskFixture.response.risk_report_ids[0]))
-    assert.match(html, new RegExp(riskFixture.response.evidence_ids[0]))
-    assert.doesNotMatch(html, /portfolio-evidence/)
-    assert.doesNotMatch(html, /Portfolio summaries/)
-  } finally {
-    h.unmount()
-  }
-})
-
 test('Auto-select routes chain, portfolio, and risk in one request each and activates concrete refresh only after routing', async () => {
   for (const [scopeName, fixture, expectedPattern, forbiddenPattern] of [
     ['chain', chainFixture, /Kotak snapshot · NIFTY · 26Nov2026/, /portfolio-evidence|portfolio-risk/],
@@ -480,7 +354,7 @@ test('Auto-select routes chain, portfolio, and risk in one request each and acti
       await settle()
 
       let tree = h.render()
-      findScopeSelect(tree).props.onChange({ target: { value: 'auto' } })
+      assert.equal(findScopeSelect(tree), undefined)
       tree = h.render()
 
       // Before concrete scope exists, snapshot refresh and periodic monitoring are disabled.
@@ -525,7 +399,7 @@ test('Auto-select clarify renders text only, creates no specialist conversation,
     await settle()
 
     let tree = h.render()
-    findScopeSelect(tree).props.onChange({ target: { value: 'auto' } })
+    assert.equal(findScopeSelect(tree), undefined)
     tree = h.render()
     findTextarea(tree).props.onChange({ target: { value: clarifyFixture.request.message } })
     tree = h.render()
@@ -570,7 +444,7 @@ test('HTTP 409 conversation_scope_changed preserves draft, retains conversation 
     await settle()
 
     let tree = h.render()
-    findScopeSelect(tree).props.onChange({ target: { value: 'auto' } })
+    assert.equal(findScopeSelect(tree), undefined)
     tree = h.render()
     findTextarea(tree).props.onChange({ target: { value: chainFixture.request.message } })
     tree = h.render()
@@ -634,128 +508,6 @@ test('HTTP 409 conversation_scope_changed preserves draft, retains conversation 
   }
 })
 
-test('switching specialist during a pending request cancels busy state and suppresses late response and late error', async () => {
-  const h = createHarness()
-  try {
-    h.queue(readyStatus())
-    h.render()
-    await settle()
-
-    let tree = h.render()
-    findScopeSelect(tree).props.onChange({ target: { value: 'portfolio' } })
-    tree = h.render()
-    findTextarea(tree).props.onChange({ target: { value: portfolioFixture.request.message } })
-    tree = h.render()
-
-    const pendingPortfolio = deferred()
-    h.queue(() => pendingPortfolio.promise)
-    const submitPromise = findForm(tree).props.onSubmit({ preventDefault() {} })
-    await settle()
-
-    // While pending, switch mode to risk.
-    tree = h.render()
-    findScopeSelect(tree).props.onChange({ target: { value: 'risk' } })
-    tree = h.render()
-    assert.equal(findTextarea(tree).props.disabled, false)
-
-    // Submit risk question while old portfolio request is still pending!
-    findTextarea(tree).props.onChange({ target: { value: riskFixture.request.message } })
-    tree = h.render()
-    const pendingRisk = deferred()
-    h.queue(() => pendingRisk.promise)
-    const riskSubmitPromise = findForm(tree).props.onSubmit({ preventDefault() {} })
-    await settle()
-
-    // Resolve stale portfolio response FIRST while risk is still in flight.
-    pendingPortfolio.resolve({ status: 200, data: portfolioFixture.response })
-    await submitPromise
-    await settle()
-
-    tree = h.render()
-    // Risk request must STILL be busy, and stale portfolio evidence must NOT appear.
-    assert.equal(findTextarea(tree).props.disabled, true)
-    assert.doesNotMatch(h.html(tree), /portfolio-evidence/)
-    assert.doesNotMatch(h.html(tree), new RegExp(portfolioFixture.response.answer.slice(0, 30)))
-
-    // Now resolve risk response.
-    pendingRisk.resolve({ status: 200, data: riskFixture.response })
-    await riskSubmitPromise
-    await settle()
-
-    tree = h.render()
-    assert.equal(findTextarea(tree).props.disabled, false)
-    const html = h.html(tree)
-    assert.match(html, /portfolio-risk/)
-    assert.match(html, new RegExp(riskFixture.response.risk_report_ids[0]))
-    assert.doesNotMatch(html, /portfolio-evidence/)
-  } finally {
-    h.unmount()
-  }
-})
-
-test('late error and late snapshot response from previous mode do not leak after mode switch', async () => {
-  const h = createHarness()
-  try {
-    h.queue(readyStatus())
-    h.render()
-    await settle()
-
-    // Trigger pending erroring chat in chain mode, switch to portfolio before it rejects.
-    let tree = h.render()
-    findTextarea(tree).props.onChange({ target: { value: chainFixture.request.message } })
-    tree = h.render()
-    const pendingErr = deferred()
-    h.queue(() => pendingErr.promise)
-    const errPromise = findForm(tree).props.onSubmit({ preventDefault() {} })
-    await settle()
-
-    findScopeSelect(h.render()).props.onChange({ target: { value: 'portfolio' } })
-    pendingErr.resolve({ status: 503, data: { detail: 'Stale chain error must not show' } })
-    await errPromise
-    await settle()
-
-    assert.doesNotMatch(h.html(h.render()), /Stale chain error must not show/)
-
-    // Trigger pending snapshot refresh in portfolio mode, switch to risk before it resolves.
-    const pendingSnap = deferred()
-    h.queue(() => pendingSnap.promise)
-    const snapPromise = findButton(h.render(), 'Refresh snapshot').props.onClick()
-    await settle()
-
-    findScopeSelect(h.render()).props.onChange({ target: { value: 'risk' } })
-    pendingSnap.resolve({ status: 200, data: portfolioFixture.response.portfolio_snapshot })
-    await snapPromise
-    await settle()
-
-    const html = h.html(h.render())
-    assert.doesNotMatch(html, /portfolio-evidence/)
-    assert.doesNotMatch(html, new RegExp(portfolioFixture.response.portfolio_snapshot.evidence_id))
-
-    // Now test explicit portfolio refresh renders PortfolioEvidence without RiskPanel,
-    // and explicit risk refresh renders RiskPanel without PortfolioEvidence.
-    findScopeSelect(h.render()).props.onChange({ target: { value: 'portfolio' } })
-    h.queue({ status: 200, data: portfolioFixture.response.portfolio_snapshot })
-    await findButton(h.render(), 'Refresh snapshot').props.onClick()
-    await settle()
-    const portAsideHtml = h.html(h.render())
-    assert.match(portAsideHtml, /portfolio-evidence/)
-    assert.doesNotMatch(portAsideHtml, /portfolio-risk/)
-
-    findScopeSelect(h.render()).props.onChange({ target: { value: 'risk' } })
-    h.queue({
-      status: 200,
-      data: { ...portfolioFixture.response.portfolio_snapshot, risk_report: riskFixture.response.risk_snapshot.risk_report },
-    })
-    await findButton(h.render(), 'Refresh snapshot').props.onClick()
-    await settle()
-    const riskAsideHtml = h.html(h.render())
-    assert.match(riskAsideHtml, /portfolio-risk/)
-    assert.doesNotMatch(riskAsideHtml, /portfolio-evidence/)
-  } finally {
-    h.unmount()
-  }
-})
-
 test('Auto-select rejects invalid or incomplete specialist payloads safely without partial evidence', async () => {
   const h = createHarness()
   try {
@@ -764,7 +516,7 @@ test('Auto-select rejects invalid or incomplete specialist payloads safely witho
     await settle()
 
     let tree = h.render()
-    findScopeSelect(tree).props.onChange({ target: { value: 'auto' } })
+    assert.equal(findScopeSelect(tree), undefined)
     tree = h.render()
     findTextarea(tree).props.onChange({ target: { value: 'Check risk' } })
     tree = h.render()
@@ -797,7 +549,7 @@ test('follow-up sends conversation_id and monitoring watcher stops on mode switc
     await settle()
 
     let tree = h.render()
-    findScopeSelect(tree).props.onChange({ target: { value: 'auto' } })
+    assert.equal(findScopeSelect(tree), undefined)
     tree = h.render()
     findTextarea(tree).props.onChange({ target: { value: portfolioFixture.request.message } })
     tree = h.render()
@@ -844,7 +596,7 @@ test('Auto follow-up clarify retains active conversation_id and rejects spurious
 
     // Part A: establish an Auto portfolio conversation, then receive a follow-up clarify.
     let tree = h.render()
-    findScopeSelect(tree).props.onChange({ target: { value: 'auto' } })
+    assert.equal(findScopeSelect(tree), undefined)
     tree = h.render()
     findTextarea(tree).props.onChange({ target: { value: portfolioFixture.request.message } })
     tree = h.render()
@@ -1038,12 +790,12 @@ test('validateReply rejects mismatched agent_id, non-read-only replies, blank an
       await settle()
 
       let tree = h.render()
-      findScopeSelect(tree).props.onChange({ target: { value: tc.mode } })
+      assert.equal(findScopeSelect(tree), undefined)
       tree = h.render()
       findTextarea(tree).props.onChange({ target: { value: 'Run check' } })
       tree = h.render()
 
-      h.queue({ status: 200, data: tc.payload })
+      h.queue({ status: 200, data: {scope: tc.mode, ...tc.payload} })
       await findForm(tree).props.onSubmit({ preventDefault() {} })
       await settle()
 
@@ -1061,7 +813,7 @@ test('validateReply rejects mismatched agent_id, non-read-only replies, blank an
     }
   }
 
-  // Mid-conversation scope flip in Auto mode without HTTP 409 must be rejected cleanly.
+  // Reusing another specialist's conversation ID in Auto mode without HTTP 409 must be rejected cleanly.
   const h = createHarness()
   try {
     h.queue(readyStatus())
@@ -1069,7 +821,7 @@ test('validateReply rejects mismatched agent_id, non-read-only replies, blank an
     await settle()
 
     let tree = h.render()
-    findScopeSelect(tree).props.onChange({ target: { value: 'auto' } })
+    assert.equal(findScopeSelect(tree), undefined)
     tree = h.render()
     findTextarea(tree).props.onChange({ target: { value: portfolioFixture.request.message } })
     tree = h.render()
@@ -1102,132 +854,6 @@ test('validateReply rejects mismatched agent_id, non-read-only replies, blank an
   }
 })
 
-test('portfolio snapshot refresh strips risk_report and leaving risk clears stale policyRevision', async () => {
-  const h = createHarness()
-  try {
-    h.queue(readyStatus())
-    h.render()
-    await settle()
-
-    // Switch to portfolio and refresh where server returns a PortfolioRiskEnvelope with risk_report.
-    let tree = h.render()
-    findScopeSelect(tree).props.onChange({ target: { value: 'portfolio' } })
-    tree = h.render()
-
-    h.queue({
-      status: 200,
-      data: {
-        ...portfolioFixture.response.portfolio_snapshot,
-        risk_report: riskFixture.response.risk_snapshot.risk_report,
-        risk_inputs: { stale: true },
-      },
-    })
-    await findButton(tree, 'Refresh snapshot').props.onClick()
-    await settle()
-
-    tree = h.render()
-    const evidenceNode = treeNodes(tree).find(
-      n => typeof n.type === 'function' && n.props && 'snapshot' in n.props && 'positions' in (n.props.snapshot?.sections || {})
-    )
-    assert.ok(evidenceNode, 'Expected PortfolioEvidence element')
-    assert.equal('risk_report' in evidenceNode.props.snapshot, false)
-    assert.equal('risk_inputs' in evidenceNode.props.snapshot, false)
-
-    // Switch to explicit risk, bump policyRevision via PortfolioRiskSettings.onRevision, then leave risk -> auto.
-    findScopeSelect(h.render()).props.onChange({ target: { value: 'risk' } })
-    tree = h.render()
-    const riskSettingsNode = treeNodes(tree).find(n => typeof n.type === 'function' && typeof n.props?.onRevision === 'function')
-    assert.ok(riskSettingsNode, 'Expected PortfolioRiskSettings element')
-    riskSettingsNode.props.onRevision(7)
-    await settle()
-
-    // New chat within explicit risk must preserve policyRevision (PortfolioRiskSettings remains mounted).
-    findTextarea(h.render()).props.onChange({ target: { value: riskFixture.request.message } })
-    tree = h.render()
-    h.queue({ status: 200, data: riskFixture.response })
-    await findForm(tree).props.onSubmit({ preventDefault() {} })
-    await settle()
-    findButton(h.render(), 'New chat').props.onClick()
-    await settle()
-    findTextarea(h.render()).props.onChange({ target: { value: riskFixture.request.message } })
-    tree = h.render()
-    h.queue({ status: 200, data: riskFixture.response })
-    await findForm(tree).props.onSubmit({ preventDefault() {} })
-    await settle()
-    assert.match(h.html(h.render()), /saved revision 7/)
-
-    // Leaving explicit risk -> auto must clear stale policyRevision 7.
-    findScopeSelect(h.render()).props.onChange({ target: { value: 'auto' } })
-    tree = h.render()
-    findTextarea(tree).props.onChange({ target: { value: riskFixture.request.message } })
-    tree = h.render()
-    h.queue({ status: 200, data: { scope: 'risk', ...riskFixture.response } })
-    await findForm(tree).props.onSubmit({ preventDefault() {} })
-    await settle()
-
-    tree = h.render()
-    assert.doesNotMatch(h.html(tree), /saved revision 7/)
-
-    // Set policyRevision inside Auto (resolvedScope === 'risk'), click New chat, and re-submit.
-    const autoRiskSettings = treeNodes(tree).find(n => typeof n.type === 'function' && typeof n.props?.onRevision === 'function')
-    assert.ok(autoRiskSettings)
-    autoRiskSettings.props.onRevision(9)
-    await settle()
-
-    findButton(h.render(), 'New chat').props.onClick()
-    await settle()
-    tree = h.render()
-    findTextarea(tree).props.onChange({ target: { value: riskFixture.request.message } })
-    tree = h.render()
-    h.queue({ status: 200, data: { scope: 'risk', ...riskFixture.response } })
-    await findForm(tree).props.onSubmit({ preventDefault() {} })
-    await settle()
-
-    assert.doesNotMatch(h.html(h.render()), /saved revision 9/)
-  } finally {
-    h.unmount()
-  }
-})
-
-test('changeContext preserves draft question, cleared Underlying disables chain Send, and Auto omits empty context', async () => {
-  const h = createHarness()
-  try {
-    h.queue(readyStatus())
-    h.render()
-    await settle()
-
-    // Changing Underlying/Exchange preserves typed question draft.
-    let tree = h.render()
-    findScopeSelect(tree).props.onChange({ target: { value: 'auto' } })
-    tree = h.render()
-    findTextarea(tree).props.onChange({ target: { value: 'Check my portfolio' } })
-    tree = h.render()
-    findInputByLabel(tree, 'Underlying').props.onChange({ target: { value: '' } })
-    tree = h.render()
-    assert.equal(findTextarea(tree).props.value, 'Check my portfolio')
-
-    // In Auto mode with blank Underlying, Send stays enabled and unified-chat omits context.
-    assert.equal(findButton(tree, 'Send question').props.disabled, false)
-    h.queue({ status: 200, data: { scope: 'portfolio', ...portfolioFixture.response } })
-    await findForm(tree).props.onSubmit({ preventDefault() {} })
-    await settle()
-
-    const autoCall = h.requests.filter(r => r.url === '/api/options-agent/unified-chat/stream').at(-1)
-    assert.equal('context' in autoCall.body, false)
-
-    // In explicit chain mode with blank Underlying, Send is disabled to prevent HTTP 422.
-    findScopeSelect(h.render()).props.onChange({ target: { value: 'chain' } })
-    tree = h.render()
-    findInputByLabel(tree, 'Underlying').props.onChange({ target: { value: '   ' } })
-    tree = h.render()
-    findTextarea(tree).props.onChange({ target: { value: 'Analyze NIFTY strikes' } })
-    tree = h.render()
-    assert.equal(findButton(tree, 'Send question').props.disabled, true)
-  } finally {
-    h.unmount()
-  }
-})
-
 test('error alert does not wrap message in <p> so .error contrast is preserved', async () => {
   const h = createHarness()
   try {
@@ -1236,7 +862,7 @@ test('error alert does not wrap message in <p> so .error contrast is preserved',
     await settle()
 
     let tree = h.render()
-    findScopeSelect(tree).props.onChange({ target: { value: 'auto' } })
+    assert.equal(findScopeSelect(tree), undefined)
     tree = h.render()
     findTextarea(tree).props.onChange({ target: { value: chainFixture.request.message } })
     tree = h.render()
@@ -1290,7 +916,7 @@ test('snapshotError renders exact ApiError and refresh validation messages in a 
 
     // Initial portfolio refresh fails with HTTP 503 ApiError.
     let tree = h.render()
-    findScopeSelect(tree).props.onChange({ target: { value: 'portfolio' } })
+    await sendTurn(h, 'portfolio', portfolioFixture.response)
     tree = h.render()
     h.queue({ status: 503, data: { detail: 'Portfolio refresh timed out at broker.' } })
     await findButton(tree, 'Refresh snapshot').props.onClick()
@@ -1303,7 +929,7 @@ test('snapshotError renders exact ApiError and refresh validation messages in a 
     assert.equal(treeNodes(snapAlert).some(n => n.type === 'p'), false)
     assert.match(snapAlert.props.className || '', /\berror\b/)
     assert.match(snapAlert.props.className || '', /\boptions-chat-error\b/)
-    assert.equal(textOf(snapAlert), 'Portfolio refresh timed out at broker.')
+    assert.equal(textOf(snapAlert), 'Portfolio refresh timed out at broker. The previous snapshot is retained below.')
 
     // Succeed once, enable monitoring, then fail next refresh -> retains previous snapshot & appends notice.
     h.queue({ status: 200, data: portfolioFixture.response.portfolio_snapshot })
@@ -1326,7 +952,7 @@ test('snapshotError renders exact ApiError and refresh validation messages in a 
     assert.equal(findMonitoringCheckbox(tree).props.checked, false)
 
     // Incomplete refresh payload in risk mode must surface exact Error message (not generic fallback).
-    findScopeSelect(tree).props.onChange({ target: { value: 'risk' } })
+    await sendTurn(h, 'risk', riskFixture.response)
     tree = h.render()
     h.queue({ status: 200, data: { evidence_id: riskFixture.response.risk_snapshot.evidence_id } })
     await findButton(tree, 'Refresh snapshot').props.onClick()
@@ -1337,10 +963,10 @@ test('snapshotError renders exact ApiError and refresh validation messages in a 
     assert.ok(snapAlert)
     assert.notEqual(snapAlert.type, 'p')
     assert.equal(treeNodes(snapAlert).some(n => n.type === 'p'), false)
-    assert.equal(textOf(snapAlert), 'Portfolio risk snapshot is missing risk report evidence.')
+    assert.equal(textOf(snapAlert), 'Portfolio risk snapshot is missing risk report evidence. The previous snapshot is retained below.')
 
     // Incomplete chain refresh payload must be rejected before it reaches the renderer.
-    findScopeSelect(tree).props.onChange({ target: { value: 'chain' } })
+    await sendTurn(h, 'chain', chainFixture.response)
     tree = h.render()
     h.queue({ status: 200, data: { rows: [], underlying: 'NIFTY' } })
     await findButton(tree, 'Refresh snapshot').props.onClick()
@@ -1349,7 +975,7 @@ test('snapshotError renders exact ApiError and refresh validation messages in a 
     tree = h.render()
     snapAlert = treeNodes(tree).find(n => n.props?.role === 'alert')
     assert.ok(snapAlert)
-    assert.equal(textOf(snapAlert), 'Options chain snapshot evidence is incomplete.')
+    assert.equal(textOf(snapAlert), 'Options chain snapshot evidence is incomplete. The previous snapshot is retained below.')
   } finally {
     h.unmount()
   }
@@ -1360,7 +986,9 @@ test('agent stream handles split Unicode and rejects EOF without completion', as
   async function run(frames) {
     const bytes = new TextEncoder().encode(frames)
     const { agentStream } = loadTs('lib/agentStream.ts', {}, {
-      TextDecoder, window: { location: { port: '8000' } },
+      TextDecoder,
+    URLSearchParams,
+    crypto: require("node:crypto").webcrypto, window: { location: { port: '8000' } },
       fetch: async () => new Response(new ReadableStream({ start(controller) {
         for (const byte of bytes) controller.enqueue(new Uint8Array([byte]))
         controller.close()
@@ -1371,4 +999,57 @@ test('agent stream handles split Unicode and rejects EOF without completion', as
   const result = await run('event: completed\ndata: {"answer":"₹ validated"}\n\n')
   assert.equal(result.answer, '₹ validated')
   await assert.rejects(run('event: delta\ndata: {"content":"partial"}\n\n'), /before the answer was validated/)
+})
+
+async function sendTurn(h, scope, response, message = 'Analyze this') {
+  findTextarea(h.render()).props.onChange({ target: { value: message } })
+  h.queue({ status: 200, data: { scope, ...response } })
+  await findForm(h.render()).props.onSubmit({ preventDefault() {} })
+  await settle()
+}
+
+test('one composer retains options, portfolio, risk and rankings in the transcript', async () => {
+  const h = createHarness()
+  try {
+    h.queue(readyStatus())
+    h.render()
+    await settle()
+    assert.equal(treeNodes(h.render()).filter(n => n.type === 'form').length, 1)
+    for (const [scope, fixture] of [['chain', chainFixture], ['portfolio', portfolioFixture], ['risk', riskFixture]]) {
+      await sendTurn(h, scope, fixture.response, fixture.request.message)
+    }
+    await sendTurn(h, 'ranking', { agent_id: 'options_trading_analysis', answer: 'Saved yield ranking', read_only: true })
+    const html = h.html(h.render())
+    assert.match(html, /Saved yield ranking/)
+    assert.match(html, /Portfolio Evidence/)
+    assert.match(html, /Deterministic Risk Audit/)
+    assert.match(html, /Kotak snapshot/)
+    const last = h.requests.at(-1)
+    assert.equal(last.body.workspace_chat, true)
+    assert.equal(last.body.specialist_threads.portfolio, portfolioFixture.response.conversation_id)
+    assert.equal(last.body.specialist_threads.risk, riskFixture.response.conversation_id)
+  } finally { h.unmount() }
+})
+
+
+test('NSE archive evidence labels the observation date and uses closing prices', async () => {
+  const h = createHarness()
+  try {
+    h.queue(readyStatus())
+    h.render()
+    await settle()
+    const saved = chainFixture.response.snapshot
+    await sendTurn(h, 'chain', { ...chainFixture.response, snapshot: {
+      ...saved, source: 'nse_eod', session_date: '2026-11-10',
+      rows: saved.rows.map(row => ({ ...row, ltp: null, close_price: 187.31 })),
+    } })
+    const html = h.html(h.render())
+    assert.match(html, /NSE closing snapshot/)
+    assert.match(html, /Historical close.*2026-11-10/)
+    assert.match(html, /Call close/)
+    assert.match(html, /187[.]31/)
+    assert.doesNotMatch(html, /exchange freshness unverified|KOTAK REST|Call LTP/i)
+  } finally {
+    h.unmount()
+  }
 })

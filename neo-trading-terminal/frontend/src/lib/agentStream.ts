@@ -34,7 +34,11 @@ export async function agentStream(path: string, body: unknown, signal: AbortSign
         if (!raw) continue
         const data = JSON.parse(raw)
         if (event === 'stage') onStage(data.stage)
-        if (event === 'error') throw new ApiError(data.detail || 'Agent failed.', data.status_code || 503, data.code, data.run_id)
+        if (event === 'error') {
+          const detail = data.detail
+          throw new ApiError(typeof detail === 'string' ? detail : detail?.message || 'Analysis failed.',
+            data.status_code || 503, data.code || detail?.code, data.run_id)
+        }
         if (event === 'completed') return data
       }
       if (buffer.length > 1048576) throw new Error('Response stream exceeded its size limit.')

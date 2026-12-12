@@ -21,6 +21,18 @@ class ConnectionManager:
         if websocket in self.active_connections:
             self.active_connections.remove(websocket)
 
+    async def broadcast_fno_refresh(self):
+        # This fixed event carries no account data, prices, or provider credentials.
+        for connection in list(self.active_connections):
+            owner = self.user_ids.get(connection)
+            if not isinstance(owner, int) or isinstance(owner, bool) or owner < 1:
+                self.disconnect(connection)
+                continue
+            try:
+                await connection.send_json({"type": "FNO_REFRESH"})
+            except Exception:
+                self.disconnect(connection)
+
     async def broadcast(self, message: dict):
         user_id = message.get('user_id')
         if user_id is None or isinstance(user_id, bool) or not isinstance(user_id, int) or user_id < 1:

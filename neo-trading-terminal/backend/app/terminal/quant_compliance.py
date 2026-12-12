@@ -4,6 +4,12 @@ from zoneinfo import ZoneInfo
 from decimal import Decimal, ROUND_HALF_UP
 
 
+def published_mwpl_status(banned):
+    if banned is None:
+        return "unknown"
+    return "banned" if banned else "clear"
+
+
 def compliance_checks(positions, rules):
     if 'declared_records' in rules:
         result = declared_compliance_checks(positions, rules['declared_records'])
@@ -20,10 +26,10 @@ def compliance_checks(positions, rules):
             finding('lot_multiple', 'cannot_assess', 'missing_verified_contract_quantity', contract)
         else:
             finding('lot_multiple', 'breach' if qty % lot else 'pass', 'contract_lot_check', contract)
-        banned = rules.get('ban_status', {}).get(contract)
-        if banned is None:
+        ban_status = published_mwpl_status(rules.get('ban_status', {}).get(contract))
+        if ban_status == 'unknown':
             finding('mwpl', 'cannot_assess', 'missing_published_ban_status', contract)
-        elif banned:
+        elif ban_status == 'banned':
             finding('mwpl', 'breach' if row.get('increases_exposure') is True else 'cannot_assess', 'BAN_ACTIVE_REDUCE_ONLY', contract)
         else:
             finding('mwpl', 'pass', 'published_not_banned', contract)

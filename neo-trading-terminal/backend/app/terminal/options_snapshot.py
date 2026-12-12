@@ -61,6 +61,24 @@ def expiry_identity(value):
     return value
 
 
+def summarize_chain(rows):
+    call_oi = [r['open_interest'] for r in rows if r['side'] == 'CALL']
+    put_oi = [r['open_interest'] for r in rows if r['side'] == 'PUT']
+    complete_oi = bool(call_oi and put_oi) and all(x is not None for x in call_oi + put_oi)
+    calls = sum(call_oi) if complete_oi else None
+    puts = sum(put_oi) if complete_oi else None
+    ratio = puts / calls if complete_oi and calls else None
+    for value in (calls, puts, ratio):
+        if value is not None:
+            number(value)
+    highest = {}
+    for side in ('CALL', 'PUT'):
+        eligible = [r for r in rows if r['side'] == side and r['open_interest'] is not None]
+        highest[side] = max(eligible, key=lambda r: r['open_interest']) if eligible else None
+    return {'call_open_interest': calls, 'put_open_interest': puts,
+            'put_call_ratio': ratio, 'highest_open_interest': highest}
+
+
 def normalize_snapshot(raw, context: OptionsContext):
     data = raw.get('data', raw) if isinstance(raw, dict) else None
     if not isinstance(data, dict):
@@ -116,19 +134,6 @@ def normalize_snapshot(raw, context: OptionsContext):
                     rows[-1]['contract_id'] = contract_id
         if not rows:
             raise ValueError('Empty option chain')
-        call_oi = [r['open_interest'] for r in rows if r['side'] == 'CALL']
-        put_oi = [r['open_interest'] for r in rows if r['side'] == 'PUT']
-        complete_oi = bool(call_oi and put_oi) and all(x is not None for x in call_oi + put_oi)
-        calls = sum(call_oi) if complete_oi else None
-        puts = sum(put_oi) if complete_oi else None
-        ratio = puts / calls if complete_oi and calls else None
-        for value in (calls, puts, ratio):
-            if value is not None:
-                number(value)
-        highest = {}
-        for side in ('CALL', 'PUT'):
-            eligible = [r for r in rows if r['side'] == side and r['open_interest'] is not None]
-            highest[side] = max(eligible, key=lambda r: r['open_interest']) if eligible else None
         return {
             'snapshot_id': str(uuid4()), 'source': 'kotak',
             'retrieved_at': datetime.now(UTC).isoformat(),
@@ -138,9 +143,7 @@ def normalize_snapshot(raw, context: OptionsContext):
             'expiry': str(common.get('expiryDt') or common.get('expiry') or context.expiry or 'Provider-selected expiry')[:80],
             'lot_size': number(common.get('mktLot')),
             'rows': sorted(rows, key=lambda r: (r['strike'], r['side'])),
-            'summary': {'call_open_interest': calls, 'put_open_interest': puts,
-                        'put_call_ratio': ratio,
-                        'highest_open_interest': highest},
+            'summary': summarize_chain(rows),
             'limitations': [
                 'Market identity is verified only for metadata supplied by the provider; see identity_verification.',
                 'REST snapshot; retrieval time is not an exchange quote timestamp. Freshness is unverified.',
@@ -154,12 +157,21 @@ def normalize_snapshot(raw, context: OptionsContext):
 
 
 class SnapshotService:
-    def __init__(self, market):
+    def __init__(self, market, *, eod_archive=None):
         self.market = market
+        self.eod_archive = eod_archive
 
-    def fetch(self, user_id, context):
-        raw = self.market.call('option_chain', user_id=user_id, exchange=context.exchange,
-                               underlying=context.underlying, expiry=context.expiry,
-                               instrument_type='option', count=20)
+    def fetch(self, user_id, context, *, deadline_monotonic=None):
+        try:
+            timing = {} if deadline_monotonic is None else {'deadline_monotonic': deadline_monotonic}
+            raw = self.market.call('option_chain', user_id=user_id, exchange=context.exchange,
+                                   underlying=context.underlying, expiry=context.expiry,
+                                   instrument_type='option', count=20, **timing)
+        except BrokerError:
+            if self.eod_archive is None or context.exchange != 'nse_fo':
+                raise
+            snapshot = self.eod_archive.snapshot(context, deadline=deadline_monotonic)
+            if snapshot is None:
+                raise
+            return snapshot
         return normalize_snapshot(raw, context)
-

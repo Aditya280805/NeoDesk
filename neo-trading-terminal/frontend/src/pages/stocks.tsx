@@ -13,7 +13,7 @@ export default function Stocks(){
   const {status}=useTerminal(),router=useRouter()
   const { q:query, exchange, kind, sort, offset, page, ready, update } = useMarketBrowse(true)
   const [rows,setRows]=useState<Instrument[]>([]),[total,setTotal]=useState(0),[error,setError]=useState(''),[loading,setLoading]=useState(true),[watch,setWatch]=useState<Instrument[]>([])
-  const {quotes,error:quoteError}=useQuotes([...rows,...watch].map(i=>i.id), true)
+  const {quotes,error:quoteError,updatedAt}=useQuotes([...rows,...watch].map(i=>i.id), true)
   useMarketScroll(ready, loading)
   useEffect(()=>{let active=true;api<Instrument[]>('/watchlist').then(r=>{if(active)setWatch(r)}).catch(e=>{if(active)setError(failure(e))});return()=>{active=false}},[])
   useEffect(()=>{if(!ready)return;let active=true;const timer=setTimeout(async()=>{setLoading(true);try{const r=await api<{items:Instrument[];total:number}>(`/stocks?q=${encodeURIComponent(query)}&exchange=${exchange}&kind=${kind}&sort=${sort}&offset=${offset}&limit=25`);if(active){setRows(r.items);setTotal(r.total);setError('')}}catch(e){if(active){setRows([]);setError(failure(e))}}finally{if(active)setLoading(false)}},250);return()=>{active=false;clearTimeout(timer)}},[ready,query,exchange,kind,sort,offset,status?.catalogue.updated_at])
@@ -23,7 +23,7 @@ export default function Stocks(){
   const open=(i:Instrument)=>void router.push(`/instrument/?instrument=${encodeURIComponent(i.id)}`)
   return <div className="market-page stocks-page">
     <header className="stocks-heading">
-      <div><h1>Indian stocks</h1><p>{total.toLocaleString('en-IN')} listings across NSE and BSE</p></div>
+      <div><h1>Indian stocks</h1><p>{total.toLocaleString('en-IN')} listings across NSE and BSE{updatedAt && ` · Quotes fetched ${updatedAt} IST`}</p></div>
     <label className="market-search"><Search size={21}/><input aria-label="Search stocks" placeholder="Search a company or stock symbol…" value={query} onChange={e=>{update({q:e.target.value})}}/>{query&&<button aria-label="Clear stock search" onClick={()=>{update({q:''})}}><X size={17}/></button>}</label>
     </header>
     <div className="stock-directory">

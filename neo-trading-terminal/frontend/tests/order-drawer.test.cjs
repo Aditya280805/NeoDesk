@@ -23,5 +23,7 @@ test('OrderDrawer handles body overflow lock and backdrop dismissal', () => {
   const drawerContent = fs.readFileSync(drawerPath, 'utf8')
   assert.match(drawerContent, /document\.body\.style\.overflow/i, 'OrderDrawer must manage document.body.style.overflow')
   assert.match(drawerContent, /useQuotes/i, 'OrderDrawer must query quotes with useQuotes')
-  assert.match(drawerContent, /#0E1624|#070B12/i, 'OrderDrawer must use Kotak Neo theme dark background tokens')
+  const workspaceStyles = fs.readFileSync(path.join(__dirname, '../src/styles/workspace.css'), 'utf8')
+  assert.match(drawerContent, /order-drawer-sheet/, 'OrderDrawer must use the shared workspace surface')
+  assert.match(workspaceStyles, /\.order-drawer-sheet\s*\{[^}]*background:\s*var\(--panel\)/, 'The drawer surface must follow the selected theme')
 })

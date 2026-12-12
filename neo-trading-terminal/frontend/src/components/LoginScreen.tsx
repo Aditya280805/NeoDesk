@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react'
 import Link from 'next/link'
-import { ArrowRight, Check, Eye, EyeOff, KeyRound, ShieldCheck, Wallet, Sparkles } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, LogIn, ShieldCheck } from 'lucide-react'
 import { api, AuthResponse, failure, clearLegacyAuthToken, User } from '@/lib/api'
 
 export default function LoginScreen({onSignedIn,checking=false,message=''}:{onSignedIn:(user:User,kotak:boolean,notice?:string)=>Promise<void>;checking?:boolean;message?:string}){
@@ -43,34 +43,22 @@ export default function LoginScreen({onSignedIn,checking=false,message=''}:{onSi
   }
 
   return <main className="auth-page">
-    <section className="auth-story"><Link className="brand" href="/"><span className="brand-mark">N</span>neo<span>desk</span></Link>
-      <div className="auth-story-body"><h1>NeoDesk trading terminal</h1><p>Explore Indian markets, research strategies, and manage your portfolio.</p>
-        <div className="auth-benefit"><Wallet size={22}/><div><strong>Portfolio sync</strong><span>Holdings and account balances sync when you sign in to Kotak.</span></div></div>
-        <div className="auth-benefit"><KeyRound size={22}/><div><strong>A single connected session</strong><span>Explore stocks, futures and options without entering your details again.</span></div></div>
-        <div className="auth-benefit"><ShieldCheck size={22}/><div><strong>A private workspace</strong><span>Your broker account and paper trading balance stay separate.</span></div></div>
-      </div><small>Built for NSE & BSE · All amounts in INR</small>
-    </section>
-    <section className="auth-form-panel"><div className="auth-form-wrap">
+    <header className="auth-masthead"><Link className="auth-wordmark" href="/">NeoDesk</Link></header>
+    <section className="auth-form-wrap" aria-labelledby="auth-title">
+      <span className="auth-emblem" aria-hidden="true"><LogIn size={21}/></span>
+      <h1 id="auth-title">{mode==='kotak'?'Connect to Kotak Neo':mode==='signup'?'Create a practice account':'Sign in to paper trading'}</h1>
+      <p className="auth-description">{mode==='kotak'?'Connect your broker account to open your live portfolio.': 'Use a practice account to explore Indian markets.'}</p>
       <div className="auth-tabs" role="group" aria-label="Account type">
-        <button type="button" aria-pressed={mode!=='kotak'} className={`auth-tab ${mode!=='kotak'?'active':''}`} onClick={()=>change('signin')}>
+        <button type="button" disabled={busy} aria-pressed={mode!=='kotak'} className={`auth-tab ${mode!=='kotak'?'active':''}`} onClick={()=>change('signin')}>
           Paper Trading (Demo)
         </button>
-        <button type="button" aria-pressed={mode==='kotak'} className={`auth-tab ${mode==='kotak'?'active':''}`} onClick={()=>change('kotak')}>
+        <button type="button" disabled={busy} aria-pressed={mode==='kotak'} className={`auth-tab ${mode==='kotak'?'active':''}`} onClick={()=>change('kotak')}>
           Kotak Neo (Live Broker)
         </button>
       </div>
 
-      <span className="auth-status"><span className="dot green"/>{mode==='kotak'?'KOTAK NEO CONNECTION':'NEODESK PRACTICE ACCOUNT'}</span>
-      <h2>{mode==='kotak'?'Connect to Kotak Neo':mode==='signup'?'Create a practice account':'Sign in to paper trading'}</h2>
-      <p className="auth-description">{mode==='kotak'?'Sign in once with your Kotak Trade API credentials to sync your live portfolio.': 'Sign in with your practice account to test the Kotak Neo active trader terminal.'}</p>
-
       {checking?<div className="auth-loading" role="status"><span className="spinner"/>Checking your session…</div>:<>
         {message&&<p className="auth-message" role="status">{message}</p>}
-
-        {mode==='signin'&&<div className="auth-demo-badge" onClick={fillDemoCredentials} role="button" tabIndex={0}>
-          <span><Sparkles size={14} style={{display:'inline',marginRight:6,verticalAlign:'text-bottom'}}/><strong>Demo Account:</strong> <code>demo@neodesk.com</code></span>
-          <span style={{fontWeight:600,textDecoration:'underline'}}>Fill credentials</span>
-        </div>}
 
         <form onSubmit={submit} key={mode}>
           <fieldset disabled={busy} className="auth-fields">
@@ -88,10 +76,12 @@ export default function LoginScreen({onSignedIn,checking=false,message=''}:{onSi
             <button className="primary auth-submit" type="submit">{busy?<><span className="spinner"/>{mode==='kotak'?'Verifying & syncing portfolio…':'Signing in…'}</>:<>{mode==='kotak'?'Sign in & open portfolio':mode==='signup'?'Create practice account':'Sign in'}<ArrowRight size={18}/></>}</button>
           </fieldset>
         </form>
+        {mode==='signin'&&<button type="button" disabled={busy} className="auth-demo-badge" onClick={fillDemoCredentials}>
+          Fill credentials for the demo account
+        </button>}
         <p className="auth-privacy"><ShieldCheck size={16}/>{mode==='kotak'?'Your MPIN and TOTP are used only for this login and are never saved on the server.':'Your practice account starts with ₹1,00,000 virtual capital.'}</p>
-        {mode==='kotak'?<><a className="auth-help" href="https://github.com/Kotak-Neo/kotak-neo-python/blob/main/docs/functions/authentication/totp_login.md" target="_blank" rel="noreferrer">First time? Set up Kotak TOTP ↗</a><div className="auth-alternative"><span>Just exploring?</span><button type="button" onClick={()=>change('signin')}>Use demo paper trading</button></div></>:<div className="auth-alternative"><button type="button" onClick={()=>change(mode==='signin'?'signup':'signin')}>{mode==='signin'?'Need a new account? Create one':'Already registered? Sign in'}</button><button type="button" onClick={()=>change('kotak')}>Sign in with Kotak Neo</button></div>}
+        {mode==='kotak'?<div className="auth-alternative"><a className="auth-help" href="https://github.com/Kotak-Neo/kotak-neo-python/blob/main/docs/functions/authentication/totp_login.md" target="_blank" rel="noreferrer">Set up Kotak TOTP</a></div>:<div className="auth-alternative"><button type="button" disabled={busy} onClick={()=>change(mode==='signin'?'signup':'signin')}>{mode==='signin'?'Create a practice account':'Back to sign in'}</button></div>}
       </>}
-      <div className="auth-check"><Check size={14}/>Direct session connection</div>
-    </div></section>
+    </section>
   </main>
 }

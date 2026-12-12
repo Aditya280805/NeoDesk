@@ -14,6 +14,10 @@ from ..options_scanner import ScanCriteria
 options_platform_router=APIRouter(prefix='/api/options-platform')
 from .options_history import history_router
 options_platform_router.include_router(history_router)
+from .fno_market import router as fno_market_router
+options_platform_router.include_router(fno_market_router)
+from .fno_strategies import router as fno_strategies_router
+options_platform_router.include_router(fno_strategies_router)
 
 from ..agent_scope import ReportChatRequest
 

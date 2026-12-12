@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     app_password: SecretStr | None = None
     jwt_secret: str = ""
     data_dir: Path = PROJECT_ROOT / "data"
+    database_url: SecretStr | None = None
+    fno_dashboard_enabled: bool = Field(default_factory=lambda data: data['environment'] != 'production')
     paper_starting_balance: int = 100000
     market_data_source: Literal["sample", "kotak"] = "sample"
     kotak_instruments: list[Instrument] = Field(default_factory=list, max_length=50)
@@ -47,6 +49,8 @@ class Settings(BaseSettings):
     agent_request_timeout_seconds: int = Field(default=110, ge=5, le=110)
     options_agent_stream: bool = True
     options_agent_enabled: bool = True
+    options_nse_eod_fallback_enabled: bool = False
+    options_nse_eod_archive_dir: Path | None = None
     analytics_tools_enabled: bool = False
     analytics_advisory_enabled: bool = False
     analytics_composite_enabled: bool = False

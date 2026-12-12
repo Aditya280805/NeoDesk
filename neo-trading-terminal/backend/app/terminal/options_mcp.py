@@ -16,7 +16,9 @@ import uvicorn
 from fastapi import HTTPException
 from starlette.responses import JSONResponse
 
+from app.terminal.fno_ranking_read import RANKING_TOOL, RankingQuery, ReturnSort, query_saved_rankings
 from app.terminal.options_snapshot import OptionsContext
+from fastapi.encoders import jsonable_encoder
 from app.terminal.portfolio_risk_contracts import RiskPolicy
 from app.terminal.portfolio_risk_diagnostics import risk_diagnostics
 
@@ -45,6 +47,7 @@ class Capability:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     analytics_json: dict[str, str] = field(default_factory=dict, repr=False)
     analytics_budget: object | None = field(default=None, repr=False)
+    ranking_query: RankingQuery | None = None
 
     def bind_analytics(self, evidence, budget):
         from .analytics_contracts import AnalyticsEvidence
@@ -62,6 +65,7 @@ class Capability:
 
     def __post_init__(self):
         names = {'chain': 'get_option_snapshot', 'portfolio': 'get_portfolio_snapshot'}
+        names['ranking'] = RANKING_TOOL
         names.update(portfolio_analysis='get_portfolio_analysis_snapshot', risk='get_portfolio_risk_report')
         names.update({kind:f'get_{kind}_report' for kind in ('strategy','scan','alert','backtest')})
         if self.scope not in names:
@@ -108,21 +112,27 @@ class MCPConnection:
     async def portfolio_snapshot(self):
         return await self._snapshot('get_portfolio_snapshot')
 
-    async def _snapshot(self, name):
-        result = await self.tools.session.call_tool(name, {})
+    async def ranking(self, query):
+        return await self._snapshot(RANKING_TOOL, query.model_dump(mode='json', exclude_none=True))
+
+    async def _snapshot(self, name, arguments=None):
+        result = await self.tools.session.call_tool(name, arguments or {})
         if getattr(result, 'is_error', getattr(result, 'isError', False)):
             detail = ('Portfolio evidence could not be retrieved or validated. Refresh your Kotak connection.'
                 if name == 'get_portfolio_snapshot' else
                 'The option chain could not be retrieved or validated. Check your Kotak connection and market selection.')
+            if name == RANKING_TOOL:
+                detail = 'Saved rankings are temporarily unavailable.'
             raise HTTPException(503, detail)
         # FastMCP Client and SDK ClientSession both expose content text blocks.
         return json.loads(next(block.text for block in result.content if block.type == 'text'))
 
 
 class OptionsMCP:
-    def __init__(self, snapshots, port=8766, *, portfolio_service=None):
+    def __init__(self, snapshots, port=8766, *, portfolio_service=None, ranking_dsn=None):
         self.snapshots, self.port = snapshots, port
         self.portfolio_service = portfolio_service
+        self.ranking_dsn = ranking_dsn
         self.capabilities = {}
         self.pending = {}
         self.server = None
@@ -148,6 +158,21 @@ class OptionsMCP:
             if not work.cancelled(): work.exception()
         task.add_done_callback(finished)
         return await asyncio.shield(task)
+
+    async def _read_ranking(self, capability, query):
+        async with capability.lock:
+            remaining = min(capability.expires, capability.deadline_monotonic) - time.monotonic()
+            if (remaining <= 0 or not self.ranking_dsn or capability.scope != 'ranking'
+                    or capability.ranking_query != query or capability.calls):
+                raise ValueError('Ranked market evidence unavailable.')
+            capability.calls += 1
+            key = query.strategy_key
+            options = query.model_dump(exclude={'strategy_key'})
+            async with asyncio.timeout(remaining):
+                result = await self._work(capability, query_saved_rankings, self.ranking_dsn, key, **options)
+            if result is None:
+                raise ValueError('Strategy is unavailable.')
+            return jsonable_encoder(result)
 
     async def _read_analytics(self, capability, name):
         from .analytics_contracts import AnalyticsEvidence
@@ -204,7 +229,8 @@ class OptionsMCP:
                         expected_generation=capability.session_generation, force=capability.force_refresh,
                         deadline_monotonic=capability.deadline_monotonic)
                 else:
-                    work = asyncio.to_thread(self.snapshots.fetch, capability.user_id, capability.context)
+                    work = asyncio.to_thread(self.snapshots.fetch, capability.user_id, capability.context,
+                        deadline_monotonic=capability.deadline_monotonic)
                 if capability.harness:
                     capability.harness.broker_fetches += 1
                 snapshot = await self._work(capability, lambda: None, coroutine=work)
@@ -280,7 +306,8 @@ class OptionsMCP:
 
                 async def on_call_tool(self, context, call_next):
                     capability = get_http_request().scope['options_capability']
-                    if context.message.name not in capability.allowed_tools or context.message.arguments:
+                    if (context.message.name not in capability.allowed_tools or
+                            (context.message.arguments and context.message.name != RANKING_TOOL)):
                         raise ToolError('Tool unavailable for this request.')
                     return await call_next(context)
 
@@ -297,6 +324,20 @@ class OptionsMCP:
                 except Exception:
                     # FastMCP may log tool exceptions. Do not give it provider text.
                     raise ValueError('Option snapshot unavailable or request budget exhausted.') from None
+
+            @mcp.tool(annotations={'readOnlyHint': True, 'destructiveHint': False, 'openWorldHint': False})
+            async def query_ranked_strategy_opportunities(
+                strategy_key: str = "covered_call", underlying: str | None = None,
+                expiry: str | None = None, sort_by: ReturnSort = "gross_premium_yield_pct",
+                limit: int = 10, run_id: str | None = None, include_flagged: bool = False,
+            ) -> dict:
+                """Read the request-bound saved Covered Call results and coverage using one ranked query."""
+                try:
+                    query = RankingQuery(strategy_key=strategy_key, underlying=underlying, expiry=expiry,
+                                         sort_by=sort_by, limit=limit, run_id=run_id, include_flagged=include_flagged)
+                    return await self._read_ranking(get_http_request().scope['options_capability'], query)
+                except Exception:
+                    raise ValueError('Ranked market evidence unavailable or request budget exhausted.') from None
 
             @mcp.tool(annotations={'readOnlyHint': True, 'destructiveHint': False, 'openWorldHint': False})
             async def get_portfolio_snapshot() -> dict:
@@ -369,7 +410,7 @@ class OptionsMCP:
                 sock.close()
 
     @asynccontextmanager
-    async def connection(self, user_id, context, run_id, *, scope='chain', session_generation=None, force_refresh=False, deadline_monotonic=None, risk_policy=None, selected_report=None, harness=None, analytics_evidence=None, analytics_budget=None):
+    async def connection(self, user_id, context, run_id, *, scope='chain', session_generation=None, force_refresh=False, deadline_monotonic=None, risk_policy=None, selected_report=None, harness=None, analytics_evidence=None, analytics_budget=None, ranking_query=None):
         if not self.ready:
             raise HTTPException(503, 'Options monitoring is unavailable. The internal MCP service is not ready.')
         from agno.tools.mcp import MCPTools
@@ -385,6 +426,12 @@ class OptionsMCP:
             run_id, (deadline_monotonic + 5 if deadline_monotonic is not None else time.monotonic() + 65), scope=scope, session_generation=session_generation, force_refresh=force_refresh, risk_policy=risk_policy,
             deadline_monotonic=deadline_monotonic if deadline_monotonic is not None else time.monotonic()+60)
         capability.harness = harness
+        if scope == 'ranking':
+            if (context is not None or session_generation is not None or not isinstance(ranking_query, RankingQuery)
+                    or not isinstance(user_id, int) or isinstance(user_id, bool) or user_id <= 0
+                    or analytics_evidence is not None):
+                raise ValueError('Ranking requires a signed-in owner and a captured market query')
+            capability.ranking_query = ranking_query
         if analytics_evidence is not None:
             capability.bind_analytics(analytics_evidence,analytics_budget)
         if scope in ('strategy','scan','alert','backtest'):

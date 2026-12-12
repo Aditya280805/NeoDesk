@@ -22,6 +22,8 @@ services:
         value: 100000
       - key: MARKET_DATA_SOURCE
         value: sample
+      - key: FNO_DASHBOARD_ENABLED
+        value: "false"
       - key: LIVE_TRADING_ENABLED
         value: false
       - key: NEO_LOG_FILE_ENABLED

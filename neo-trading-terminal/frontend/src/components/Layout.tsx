@@ -20,7 +20,7 @@ const routes = [
   ['/indices/', 'Indices & F&O', Activity],
   ['/options/', 'Option chain', Activity],
   ['/options-platform/', 'Options workspace', FlaskConical],
-  ['/options-chat/', 'Options chat', MessageCircle],
+  ['/options-chat/', 'AI chat', MessageCircle],
   ['/trading/', 'Current Portfolio', Wallet],
   ['/strategies/', 'Strategy lab', FlaskConical],
   ['/connections/', 'Connections', Link2]
@@ -250,9 +250,6 @@ export default function Layout({children}:{children:ReactNode}){
               <span className="top-separator">/</span>
               <span className="muted">NSE & BSE</span>
             </div>
-            <div className="ticker-bar">
-              <IndexTickerStrip />
-            </div>
             <div className="topbar-actions">
               {mounted && (
                 <button className="icon-button" aria-label="Toggle Theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} style={{ color: 'var(--muted)' }}>
@@ -270,6 +267,7 @@ export default function Layout({children}:{children:ReactNode}){
               </div>
             </div>
           </header>
+          <div className="ticker-bar"><IndexTickerStrip /></div>
           <main className="page-content" key={user?.id}>
             {error && <p className="error" role="alert">{error}</p>}
             {status?.market_data_source === 'demo' && (

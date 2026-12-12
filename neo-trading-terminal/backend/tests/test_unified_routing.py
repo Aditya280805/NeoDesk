@@ -44,6 +44,40 @@ def test_team_is_route_mode_and_has_no_private_tools(monkeypatch):
     assert asyncio.run(route_question(None, 'NIFTY option chain')) == 'chain'
 
 
+def test_ollama_routes_with_one_schema_constrained_call(monkeypatch):
+    import json
+    import httpx
+    from openai import AsyncOpenAI
+    from app.core.config import Settings
+    from app.terminal.options_model import build_model
+    from app.terminal.unified_chat import route_question
+
+    config = Settings(_env_file=None, options_agent_provider='ollama')
+    model = build_model(config)
+    requests = []
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            'id': 'local', 'object': 'chat.completion', 'created': 1,
+            'model': model.id, 'choices': [{'index': 0, 'finish_reason': 'stop',
+                'message': {'role': 'assistant', 'content': '{"scope":"risk"}'}}],
+            'usage': {'prompt_tokens': 10, 'completion_tokens': 5, 'total_tokens': 15},
+        })
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+            model.async_client = AsyncOpenAI(api_key='ollama', base_url=model.base_url, http_client=http)
+            monkeypatch.setattr('app.terminal.unified_chat.build_model', lambda config: model)
+            assert await route_question(config, 'Check concentration risk') == 'risk'
+
+    asyncio.run(run())
+    assert len(requests) == 1
+    assert not requests[0].get('tools')
+    assert requests[0]['response_format']['type'] == 'json_schema'
+    assert requests[0]['max_tokens'] == 96
+
+
 def test_master_router_registration_and_isolation(monkeypatch):
     from agno.team import TeamMode
     from agno.models.openai import OpenAIChat
@@ -320,3 +354,91 @@ def test_market_context_conflict_is_classified_in_parent_trace(monkeypatch):
     assert excinfo.value.status_code == 409
     assert records[-1][3] == 'failed'
     assert records[-1][5]['failure_reason'] == 'conversation_scope_changed'
+
+
+def test_workspace_topic_switch_resumes_only_the_destination_thread(monkeypatch):
+    from uuid import uuid4
+    from app.terminal.unified_chat import UnifiedChatRequest, dispatch_unified
+
+    portfolio_id, risk_id = uuid4(), uuid4()
+    service = SimpleNamespace(
+        config=SimpleNamespace(),
+        history=Mock(return_value={'context': {'agent_id': 'portfolio_analysis', 'scope': 'portfolio'},
+                                   'turns': [{'message': 'Summarize my holdings'}]}),
+        portfolio_risk_chat=AsyncMock(return_value={'agent_id': 'portfolio_risk'}),
+    )
+    monkeypatch.setattr('app.terminal.unified_chat.route_question', AsyncMock(return_value='risk'))
+    for threads, expected in [({}, None), ({'risk': risk_id}, risk_id)]:
+        request = UnifiedChatRequest(message='Now check my risk limits', workspace_chat=True,
+                                     conversation_id=portfolio_id, specialist_threads=threads)
+        result = asyncio.run(dispatch_unified(service, 42, request))
+        assert result['scope'] == 'risk'
+        owner, child = service.portfolio_risk_chat.await_args.args
+        assert owner == 42 and child.conversation_id == expected
+
+
+def test_workspace_covered_calls_use_existing_read_only_rankings(monkeypatch):
+    from app.terminal.unified_chat import UnifiedChatRequest, dispatch_unified
+    service = SimpleNamespace(config=SimpleNamespace(fno_dashboard_enabled=True),
+                              covered_call_rankings=AsyncMock(return_value={'answer': 'Stored results', 'read_only': True}))
+    monkeypatch.setattr('app.terminal.unified_chat.route_question', AsyncMock(return_value='ranking'))
+    result = asyncio.run(dispatch_unified(service, 42, UnifiedChatRequest(
+        message='Rank covered calls by annualized yield', workspace_chat=True)))
+    owner, question = service.covered_call_rankings.await_args.args
+    assert owner == 42 and question.ranking_query().sort_by == 'annualized_yield_pct'
+    assert result['scope'] == 'ranking' and result['read_only']
+
+
+@pytest.mark.parametrize('pinned, handler', [('chain', 'chat'), ('portfolio', 'portfolio_chat'), ('risk', 'portfolio_risk_chat')])
+def test_pinned_scope_skips_router_and_reaches_only_that_specialist(monkeypatch, pinned, handler):
+    from app.terminal.unified_chat import UnifiedChatRequest, dispatch_unified
+    handlers = ['chat', 'portfolio_chat', 'portfolio_risk_chat']
+    service = SimpleNamespace(config=SimpleNamespace(), **{name: AsyncMock(return_value={'answer': name}) for name in handlers})
+    router = AsyncMock(return_value='clarify')
+    monkeypatch.setattr('app.terminal.unified_chat.route_question', router)
+    result = asyncio.run(dispatch_unified(service, 42, UnifiedChatRequest(
+        message='Explain this', workspace_chat=True, pinned_scope=pinned)))
+    router.assert_not_awaited()
+    assert result['scope'] == pinned
+    assert getattr(service, handler).await_args.args[0] == 42
+    for other in handlers:
+        if other != handler:
+            getattr(service, other).assert_not_awaited()
+
+
+def test_pinned_ranking_respects_disabled_dashboard(monkeypatch):
+    from app.terminal.unified_chat import UnifiedChatRequest, dispatch_unified
+    service = SimpleNamespace(config=SimpleNamespace(fno_dashboard_enabled=False), covered_call_rankings=AsyncMock())
+    monkeypatch.setattr('app.terminal.unified_chat.route_question', AsyncMock())
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(dispatch_unified(service, 42, UnifiedChatRequest(
+            message='Explain this ranking', workspace_chat=True, pinned_scope='ranking')))
+    assert error.value.status_code == 404
+    service.covered_call_rankings.assert_not_awaited()
+
+
+@pytest.mark.parametrize('extra', [
+    {'workspace_chat': False},
+    {'workspace_chat': True, 'analytics_mode': True},
+    {'workspace_chat': True, 'report_kind': 'backtest', 'report_id': '00000000-0000-4000-8000-000000000001'},
+])
+def test_pinned_scope_rejects_conflicting_modes(monkeypatch, extra):
+    from app.terminal.unified_chat import UnifiedChatRequest, dispatch_unified
+    service = SimpleNamespace(config=SimpleNamespace(), chat=AsyncMock(), explain_report=AsyncMock())
+    monkeypatch.setattr('app.terminal.unified_chat.route_question', AsyncMock())
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(dispatch_unified(service, 42, UnifiedChatRequest(message='Explain', pinned_scope='chain', **extra)))
+    assert error.value.status_code == 422
+    service.chat.assert_not_awaited()
+    service.explain_report.assert_not_awaited()
+
+
+def test_pinned_scope_is_recorded_in_parent_trace(monkeypatch):
+    from app.terminal.unified_chat import UnifiedChatRequest, dispatch_unified
+    records = []
+    service = SimpleNamespace(config=SimpleNamespace(), record_run=lambda *args: records.append(args),
+                              portfolio_risk_chat=AsyncMock(return_value={'run_id': 'child'}))
+    monkeypatch.setattr('app.terminal.unified_chat.route_question', AsyncMock())
+    asyncio.run(dispatch_unified(service, 42, UnifiedChatRequest(message='Explain this breach', workspace_chat=True, pinned_scope='risk')))
+    detail = records[-1][-1]
+    assert detail['stages'] == ['pinned', 'specialist'] and detail['pinned_scope'] == 'risk' and detail['child_run_id'] == 'child'

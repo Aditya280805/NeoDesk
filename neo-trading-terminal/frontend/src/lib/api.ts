@@ -58,6 +58,6 @@ export type AuthResponse = {
 export type Instrument = { id:string; symbol:string; name:string; exchange:string; kind:string; underlying:string; lot_size:number; tick_size:number; expiry:string; strike:number; option_type?:string; display_name?:string }
 export type Quote = { id:string; symbol:string; ltp:number; change_pct:number; source:string; received_at:string; last_trade_time?:string; volume?:number|null; turnover_estimate?:number|null; ohlc?:{open?:number;high?:number;low?:number;close?:number} }
 export type Catalogue = { total:number; updated_at:string|null; counts:{exchange:string;kind:string;count:number}[] }
-export type Status = { market_data_source:string; kotak_api_key_configured:boolean; broker_authenticated:boolean; live_trading_enabled:boolean; orders_stopped?:boolean; catalogue:Catalogue; catalogue_sync:{running:boolean;error:string|null}; market_error:string|null }
+export type Status = { market_data_source:string; kotak_api_key_configured:boolean; broker_authenticated:boolean; live_trading_enabled:boolean; orders_stopped?:boolean; fno_dashboard_enabled?:boolean; catalogue:Catalogue; catalogue_sync:{running:boolean;error:string|null}; market_error:string|null }
 export const money = (v:number|null|undefined) => v == null ? '—' : new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(v)
 export const failure = (e:unknown) => e instanceof Error ? e.message : 'Request failed. Please try again.'

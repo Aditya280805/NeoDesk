@@ -187,9 +187,10 @@ export default function IndexTickerStrip(): JSX.Element {
 
   return (
     <div
-      className="w-full overflow-x-auto flex items-center gap-2 py-1 px-1 scrollbar-none"
+      className="index-strip w-full overflow-x-auto"
       role="region"
       aria-label="Market Indices Ticker"
+      tabIndex={0}
     >
       {displayIndices.map((idx) => {
         const q = idx.spotId ? quotes[idx.spotId] : undefined
@@ -199,22 +200,20 @@ export default function IndexTickerStrip(): JSX.Element {
 
         const chipContent = (
           <div className="index-readout">
-            <span className="text-[11px] font-semibold tracking-wider text-slate-300 uppercase">
+            <span className="index-readout-symbol">
               {idx.displayName}
             </span>
-            <span className={`font-mono text-xs font-bold tabular-nums text-slate-100 ${tickClass}`}>
+            <span className={`index-readout-price ${tickClass}`}>
               {money(q?.ltp)}
             </span>
             {change ? (
               <span
-                className={`text-[11px] font-medium font-mono tabular-nums ${
-                  change.isPositive ? 'positive text-[#00D09C]' : 'negative text-[#FF4757]'
-                }`}
+                className={change.isPositive ? 'positive' : 'negative'}
               >
                 {change.diffText} ({change.pctText})
               </span>
             ) : (
-              <span className="text-[11px] font-mono text-slate-500 tabular-nums">—</span>
+              <span className="muted">—</span>
             )}
           </div>
         )

@@ -14,7 +14,7 @@ from .agent_harness import RequestHarness, harness_context
 from .options_model import build_model, close_agent_model, options_run
 
 
-async def dispatch_analytics(service, user, body):
+async def dispatch_analytics(service, user, body, *, admitted=False):
     from fastapi import HTTPException
     from .analytics_continuation import Continuations
     if type(user) is not int or user <= 0:
@@ -27,7 +27,8 @@ async def dispatch_analytics(service, user, body):
     if (body.continuation_id is None) != (body.continuation_action_id is None):
         raise HTTPException(422, 'A continuation and action ID are both required.')
     budget = TurnBudget()
-    service.routing_limiter.enter(user)
+    if not admitted:
+        service.routing_limiter.enter(user)
     try:
         coordinator = AnalyticsCoordinator(service.config, capture, service.mcp, Continuations(capture.store), policy_reader=service.risk_store.get_policy)
         policy = await coordinator._work(user, budget, service.risk_store.get_policy, user)
@@ -42,7 +43,8 @@ async def dispatch_analytics(service, user, body):
     except Exception:
         raise HTTPException(503, 'Analytics could not complete. Check your session and model configuration.') from None
     finally:
-        service.routing_limiter.leave(user)
+        if not admitted:
+            service.routing_limiter.leave(user)
 
 
 async def classify(config, question, budget):
