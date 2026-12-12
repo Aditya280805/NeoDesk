@@ -38,3 +38,37 @@ test('finder actions and lab tabs remain reachable', () => {
   assert.match(source('pages/strategies.tsx'), /<Workspace\s*\/>/)
   assert.doesNotMatch(source('pages/strategies.tsx'), /CoveredCalls|HoldingFitPanel/)
 })
+
+test('mode metrics distinguish zero from missing data and disclose volatility fallback', () => {
+  assert.equal(lib.modeMetric(0), '0.00')
+  assert.equal(lib.modeMetric(null), '—')
+  assert.equal(lib.modeSource('nifty_realised_vol'), 'NIFTY realised volatility')
+  assert.equal(lib.modeSource('india_vix'), 'India VIX')
+  assert.equal(lib.modeSource(null), 'Source unavailable')
+})
+
+test('banner shows evidence and withholds strategy suggestions for unvalidated modes', () => {
+  const { renderToStaticMarkup } = require('react-dom/server')
+  const component = {}
+  let observation
+  const imports = {
+    react: { useState: () => [observation], useEffect: () => {} },
+    '@/lib/opportunities': lib, '@/lib/api': {}, 'lucide-react': { Activity: 'i', ArrowUpRight: 'i' },
+    'next/link': { default: 'a' }
+  }
+  vm.runInNewContext(ts.transpileModule(source('components/opportunities/MarketModeBanner.tsx'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 }
+  }).outputText, { exports: component, require: name => imports[name] || require(name) })
+  const render = (compact = false) => renderToStaticMarkup(component.default({ compact }))
+  for (const label of ['Sideways, calm', 'Choppy, volatile', 'Trending, calm', 'Breakout, volatile', 'Unclear']) {
+    observation = { label, validated: false, fit: 'collar', as_of: '2026-12-11',
+      vol_source: 'india_vix', metrics: { adx14: 14.5, vix_or_rv_z: 0, bb_pct: 35 } }
+    const html = render()
+    assert.ok(html.includes(label))
+    assert.match(html, /India VIX.*2026-12-11.*14.50.*0.00.*35.00.*not yet validated/)
+    assert.doesNotMatch(html, /collar/i)
+    assert.ok(render(true).includes('href="/opportunities/"'))
+  }
+  observation = null
+  assert.match(render(), /Not available/)
+})

@@ -1,5 +1,5 @@
 
-from fastapi import APIRouter, Request, HTTPException
+from fastapi import APIRouter, Request, Response, HTTPException
 from typing import Literal
 from pydantic import BaseModel, Field
 from app.auth.dependencies import get_request_user_id as get_user_id
@@ -32,6 +32,13 @@ def indices(request: Request, q: str=''):
 @market_router.get('/api/contracts')
 def contracts(request: Request, underlying: str,exchange: Literal['nse_fo','bse_fo']='nse_fo',kind: Literal['OPTION','FUTURE']='OPTION',expiry: str='',option_type: str='',offset: int=0,limit: int=30,strike: float | None=None):
     return request.app.state.discovery.contracts(underlying[:50],exchange,kind,expiry,option_type,max(0,offset),max(1,min(limit,50)),strike)
+
+@market_router.get('/api/market/mode')
+def market_mode(request: Request, response: Response):
+    owner = get_user_id(request)
+    response.headers["Cache-Control"] = "private, no-store"
+    return request.app.state.market_modes.observe(owner)
+
 
 @market_router.get('/api/market/activity')
 def activity(request: Request, scope: Literal['stocks','indices']='stocks',metric: Literal['volume','turnover']='volume'):

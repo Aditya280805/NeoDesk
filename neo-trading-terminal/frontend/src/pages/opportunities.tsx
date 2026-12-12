@@ -15,7 +15,8 @@ export default function Opportunities() {
   if (!user) return null
   if (status?.fno_dashboard_enabled === false) return <p>Stored F&amp;O rankings are disabled.</p>
   return <section key={user.id} className="finder">
-    <header><h1>Opportunities</h1><MarketModeBanner /></header>
+    <header><h1>Opportunities</h1></header>
+    <MarketModeBanner />
     <nav aria-label="Opportunities" className="finder-tabs">
       {tabs.map(name => <button key={name} disabled={name === 'Collars'} aria-pressed={name === tab}
         onClick={() => setTab(name)}>{name}{name === 'Collars' && ' · soon'}</button>)}

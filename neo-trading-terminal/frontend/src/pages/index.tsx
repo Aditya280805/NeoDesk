@@ -7,6 +7,7 @@ import { exchangeName } from '@/lib/instruments'
 import { useQuotes } from '@/lib/useQuotes'
 import { useTerminal } from '@/components/Layout'
 import MarketWatchlist from '@/components/MarketWatchlist'
+import MarketModeBanner from '@/components/opportunities/MarketModeBanner'
 import MarketTable from '@/components/MarketTable'
 
 export default function Markets(){
@@ -27,6 +28,7 @@ export default function Markets(){
     <header className="overview-heading">
       <div className="market-page-heading">
         <h1>Market overview</h1>
+        <MarketModeBanner compact />
         <Link className="market-primary-link" href="/trading/">View portfolio <ArrowUpRight size={16} aria-hidden="true"/></Link>
       </div>
     </header>

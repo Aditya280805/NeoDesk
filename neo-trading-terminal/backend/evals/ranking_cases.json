@@ -165,5 +165,14 @@
       "stock RELIANCE",
       "No eligible calls"
     ]
+  },
+  {
+    "id": "market-mode",
+    "question": "Is today good for covered calls?",
+    "filters": {},
+    "expected": {"sort_by": "annualized_yield_pct"},
+    "market_mode": {"regime": "LOW_VOL_RANGE", "label": "Sideways, calm", "vol_source": "india_vix",
+                    "as_of": "2026-11-23", "validated": false, "fit": null},
+    "answer_patterns": ["^Market mode", "Sideways, calm", "India VIX", "Strategy fit is not yet validated"]
   }
 ]

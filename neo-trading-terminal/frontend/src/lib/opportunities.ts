@@ -12,7 +12,21 @@ export const defaults = {
 }
 export type Filters = typeof defaults
 export const pageSize = 25
+export function modeMetric(value?: number | null) {
+  return typeof value === 'number' && Number.isFinite(value) ? value.toFixed(2) : '—'
+}
+
+export function modeSource(source?: string | null) {
+  if (source === 'india_vix') return 'India VIX'
+  if (source === 'nifty_realised_vol') return 'NIFTY realised volatility'
+  return 'Source unavailable'
+}
+
 export type Candidate = {
+  stock_regime?: string
+  stock_regime_label?: string
+  stock_regime_as_of?: string | null
+  stock_regime_source?: string | null
   id: string; underlying: string; expiry: string; flags: string[]; blocked: boolean
   held_shares?: string; free_shares?: string; lots_coverable?: number
   metrics: Record<string, string | number | null>

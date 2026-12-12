@@ -1,6 +1,8 @@
 """Daily market observations. Strategy hypotheses require explicit validation."""
 import json
 import math
+import sqlite3
+from time import monotonic
 from datetime import datetime, time
 from threading import Lock
 
@@ -115,6 +117,48 @@ class MarketModeService:
         self.market = market
         self.cache = {}
         self.lock = Lock()
+
+    def observe(self, user_id, identifier=NIFTY):
+        """Keep optional daily evidence from interrupting a saved ranking."""
+        try:
+            return self.get(user_id, identifier)
+        except (sqlite3.Error, TimeoutError, json.JSONDecodeError):
+            return _result("UNAVAILABLE", {"bars": "daily_evidence_unavailable"})
+
+    def annotate_page(self, user_id, rows):
+        """Resolve the F&O cash identity against the broker catalogue for this page only."""
+        identities = {}
+        keys = []
+        for row in rows:
+            keys.append(None)
+            try:
+                segment, symbol, isin = json.loads(row["metrics"].get("stock_contract_id") or "null")
+            except (TypeError, ValueError):
+                continue
+            if segment == "nse_cm" and symbol == row["underlying"] and isinstance(isin, str) and isin:
+                keys[-1] = (symbol, isin)
+                identities[(symbol, isin)] = None
+        if identities:
+            with self.store.connect() as db:
+                for symbol, isin in identities:
+                    matches = db.execute("""
+                        SELECT id FROM instruments
+                        WHERE exchange='nse_cm' AND kind='EQUITY' AND underlying=?
+                          AND json_extract(payload,'$.isin')=? LIMIT 2
+                    """, (symbol, isin)).fetchall()
+                    if len(matches) == 1:
+                        identities[symbol, isin] = matches[0][0]
+        observed = {}
+        deadline = monotonic() + 4
+        for row, key in zip(rows, keys):
+            identifier = identities.get(key)
+            if identifier and identifier not in observed and monotonic() < deadline:
+                observed[identifier] = self.observe(user_id, identifier)
+            mode = observed.get(identifier)
+            row.update(stock_regime=mode["regime"] if mode else "UNAVAILABLE",
+                       stock_regime_label=mode["label"] if mode else "Not available",
+                       stock_regime_as_of=mode["as_of"] if mode else None,
+                       stock_regime_source=mode["vol_source"] if mode else None)
 
     def _history(self, identifier, user_id, now):
         data = self.market.history(identifier, "D", 260, user_id=user_id)

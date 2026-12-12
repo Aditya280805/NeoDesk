@@ -111,6 +111,9 @@ async def yields(request: Request, response: Response, reader: Reader, key: str,
             raise HTTPException(404, "Strategy is unavailable.")
         if run_id and not result["run"]:
             raise HTTPException(404, "Completed strategy run is unavailable.")
+        modes = getattr(request.app.state, "market_modes", None)
+        if modes and key == "covered_call" and result["run"]:
+            modes.annotate_page(get_user_id(request), result["run"]["opportunities"])
         return result
     return await run_in_threadpool(read, response, query)
 

@@ -366,7 +366,8 @@ def ranking_replay():
         holdings = {"BETA": dict(held_shares="200", free_shares="100", additional_lots=1)}
         options = query.model_dump(exclude={"strategy_key", "run_id"})
         rows = page(run, offset=0, holdings=holdings, **options)
-        result = dict(run=rows, metric_definitions=METRICS, ranking_state="stale", filters=actual)
+        result = dict(run=rows, metric_definitions=METRICS, ranking_state="stale", filters=actual,
+                      market_mode=case.get("market_mode"))
         answer = ranking_answer(query, result)
         for pattern in case["answer_patterns"]:
             if not re.search(pattern, answer):

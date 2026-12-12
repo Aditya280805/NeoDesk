@@ -42,7 +42,7 @@ def test_ranking_replay_and_number_guard():
     from app.terminal.fno_ranking_answer import assert_numbers_grounded
 
     report = options_evals.ranking_replay()
-    assert report["passed"] == report["total"] == 12, report
+    assert report["passed"] == report["total"] == 13, report
     assert report["model_evaluated"] is False
     result = {"run": options_evals.load_ranking_run()}
     assert assert_numbers_grounded("Yield 4.00%, invented 9876.54%", result) == ["9876.54"]

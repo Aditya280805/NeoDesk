@@ -112,7 +112,7 @@ export default function CoveredCalls({ owned }: { owned: boolean }) {
           {owned && <><th>Held</th><th>Free</th><th>Lots coverable</th></>}
           <th>Yield/yr {filters.sort === 'annualized_yield_pct' && '↓'}</th><th>Cushion</th>
           <th title="Risk-neutral probability of finishing in the money">Called chance</th><th>IV</th><th>Liquidity</th>
-          {extra && <th>{sorts[filters.sort]}</th>}<th>Flags</th><th>Actions</th>
+          {extra && <th>{sorts[filters.sort]}</th>}<th>Mode</th><th>Flags</th><th>Actions</th>
         </tr></thead>
         <tbody>{run.opportunities.map(row => {
           const m = row.metrics
@@ -125,6 +125,9 @@ export default function CoveredCalls({ owned }: { owned: boolean }) {
             <td>{percent(m.prob_called, true)}</td><td>{percent(m.iv, true)}</td>
             <td>{m.liquidity_score == null ? '—' : Number(m.liquidity_score).toFixed(1)}</td>
             {extra && <td>{percent(m[filters.sort])}</td>}
+            <td><span className="badge stock-mode" title={row.stock_regime_as_of ? 'As of ' + row.stock_regime_as_of + ' IST' : undefined}>
+              {row.stock_regime_label || 'Not available'}
+            </span></td>
             <td>{row.blocked && <strong>Blocked </strong>}{row.flags.length ? row.flags.map(flag => <span key={flag} className="badge">{label(flag)}</span>) : '—'}</td>
             <td onClick={e => e.stopPropagation()}><div className="table-actions">
               <AskAiLink ask={{ scope: 'ranking', question: `Compare covered calls on ${row.underlying}${owned ? ' in my holdings' : ''}. Explain the ₹${m.strike} call expiring ${row.expiry} from the ranking dated ${time(run.input_cutoff)}.` }} />

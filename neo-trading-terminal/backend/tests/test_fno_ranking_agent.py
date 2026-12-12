@@ -66,6 +66,9 @@ def test_rankings_agent_uses_one_scoped_mcp_query_and_matches_dashboard(monkeypa
         market = Mock()
         agent = object.__new__(OptionsAgent)
         agent.mcp = options_mcp.OptionsMCP(SnapshotService(market), port=0, ranking_dsn=DSN)
+        agent.mcp.market_modes = Mock()
+        agent.mcp.market_modes.observe.return_value = dict(regime="LOW_VOL_RANGE", label="Sideways, calm",
+            vol_source="india_vix", as_of="2026-12-11", validated=False, fit=None)
         app = FastAPI()
         app.include_router(options_agent_router)
         app.include_router(options_platform_router)
@@ -92,6 +95,8 @@ def test_rankings_agent_uses_one_scoped_mcp_query_and_matches_dashboard(monkeypa
                     response = await client.post(CHAT, headers=auth, json={**filters, "message": message})
                     assert response.status_code == 200, response.text
                     agent_result = response.json()
+                    agent.mcp.market_modes.observe.assert_called_with(7)
+                    assert "Sideways, calm" in agent_result["answer"]
                     dashboard = (await client.get(DASH, headers=auth, params={**filters, "sort_by": sort})).json()
                     assert len(reads) == prior + 1 and reads[-1]["sort_by"] == sort
                     assert agent_result["run"] == dashboard["run"]

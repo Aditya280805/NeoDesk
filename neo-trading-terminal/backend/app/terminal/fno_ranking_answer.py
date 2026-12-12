@@ -45,6 +45,9 @@ def assert_numbers_grounded(answer: str, result: dict) -> list[str]:
     """Allow exact evidence dates, raw counts and metrics at their display precision."""
     run = result.get("run") or {}
     allowed = set()
+    mode = result.get("market_mode") or {}
+    if mode.get("as_of"):
+        answer = answer.replace(mode["as_of"], "")
     if run.get("input_cutoff"):
         answer = answer.replace(_cutoff(run), "")
     filters = result.get("filters", {})
@@ -71,6 +74,18 @@ def assert_numbers_grounded(answer: str, result: dict) -> list[str]:
 
 
 def ranking_answer(query, result):
+    answer = _ranking_body(query, result)
+    mode = result.get("market_mode")
+    if not mode:
+        return answer
+    if mode["regime"] == "UNAVAILABLE":
+        return "Market mode unavailable. Strategy fit is not yet validated.\n" + answer
+    source = {"india_vix": "India VIX", "nifty_realised_vol": "NIFTY realised volatility"}
+    observation = f"Market mode · {mode['label']} · {source.get(mode['vol_source'], 'unknown source')} · {mode['as_of']}."
+    return observation + " Strategy fit is not yet validated.\n" + answer
+
+
+def _ranking_body(query, result):
     metric = result["metric_definitions"][query.sort_by]["label"].lower()
     run = result["run"]
     if not run:

@@ -53,3 +53,15 @@ body:has(.finder-drawer[open]) { overflow: hidden; }
   .finder-controls h2 { width: 100%; }
   .finder-controls select { max-width: 170px; }
 }
+
+.mode-banner, .mode-link { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; }
+.mode-banner { padding: 14px 18px; font-variant-numeric: tabular-nums; }
+.finder-mode strong, .finder-mode b { color: var(--text); }
+.finder-mode svg, .mode-link:hover strong { color: var(--accent); }
+.mode-link { padding: 6px 10px; gap: 6px; width: fit-content; text-decoration: none; }
+.mode-link:hover { border-color: var(--accent); }
+.stock-mode { white-space: nowrap; }
+@media (max-width: 760px) {
+  .market-page-heading:has(.mode-link) { flex-wrap: wrap; gap: 8px; }
+  .mode-link { order: 3; }
+}

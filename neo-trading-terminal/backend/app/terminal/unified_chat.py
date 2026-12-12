@@ -98,7 +98,7 @@ def build_master_router(config, *, workspace=False):
             "Open interest (OI), PCR, volume by strike, strikes and premiums belong to chain even if a stock or index is named. Portfolio is the user account only.",
             "Examples: Summarize NIFTY open interest -> chain. Show my holdings -> portfolio. Check my limits -> risk. Rank covered calls -> ranking. Design a bull spread -> analytics. Backtest 2% OTM covered calls on RELIANCE -> strategy_draft.",
             "strategy_draft: backtesting or historically testing a covered call or collar on the user's imported history.",
-            "ranking: saved covered-call opportunities, rankings, top yields and follow-ups about those rankings.",
+            "ranking: saved covered-call opportunities, rankings, top yields, current market mode, whether today suits covered calls and follow-ups about those rankings.",
             "analytics: hypothetical strategies, spreads, portfolio ideas, payoff, Greeks, volatility, performance or requests combining multiple domains.",
         ] if workspace else []
         if isinstance(model, BoundedOllamaChat):

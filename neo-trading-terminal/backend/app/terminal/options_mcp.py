@@ -135,6 +135,7 @@ class OptionsMCP:
         self.portfolio_service = portfolio_service
         self.ranking_dsn = ranking_dsn
         self.rate_percent = rate_percent
+        self.market_modes = None
         self.capabilities = {}
         self.pending = {}
         self.server = None
@@ -175,6 +176,15 @@ class OptionsMCP:
                                           holdings=capability.ranking_holdings, **options)
             if result is None:
                 raise ValueError('Strategy is unavailable.')
+            if self.market_modes is not None:
+                from .market_regime import _result
+                budget = min(4, capability.deadline_monotonic - time.monotonic() - 1)
+                try:
+                    async with asyncio.timeout(max(0, budget)):
+                        result["market_mode"] = await self._work(
+                            capability, self.market_modes.observe, capability.user_id)
+                except TimeoutError:
+                    result["market_mode"] = _result("UNAVAILABLE", {"bars": "history_timeout"})
             return jsonable_encoder(result)
 
     async def _read_analytics(self, capability, name):
