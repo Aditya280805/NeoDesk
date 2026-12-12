@@ -9,6 +9,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.terminal.agent_harness import RequestHarness, harness_context, bounded_context, HarnessError
@@ -26,6 +27,7 @@ class UnifiedChatRequest(BaseModel):
     context: OptionsContext = Field(default_factory=OptionsContext)
     conversation_id: UUID | None = None
     workspace_chat: bool = False
+    session_id: UUID | None = None
     specialist_threads: dict[Literal['chain', 'portfolio', 'risk'], UUID] = Field(default_factory=dict)
     previous_topic: Literal['ranking', 'analytics'] | None = None
     report_kind: Literal['strategy', 'scan', 'alert', 'backtest'] | None = None
@@ -246,6 +248,30 @@ def _record_parent_run(service, user_id, run_id, status, started, detail):
 
 
 async def dispatch_unified(service, user_id, body):
+    if not body.workspace_chat and body.session_id is not None:
+        raise HTTPException(422, 'Chat history requires workspace chat.')
+    history = getattr(service, 'chat_sessions', None) if body.workspace_chat else None
+    if body.session_id is not None and (
+        history is None or not await run_in_threadpool(history.exists, user_id, body.session_id)
+    ):
+        raise HTTPException(404, 'Chat session not found.')
+    reply = await _dispatch_unified(service, user_id, body)
+    if history is not None and isinstance(reply.get('answer'), str):
+        try:
+            saved = reply
+            if reply.get('scope') == 'chain':
+                saved = {**reply, 'market_context': body.context.model_dump(mode='json')}
+                snapshot = reply.get('snapshot')
+                if isinstance(snapshot, dict) and snapshot.get('snapshot_id'):
+                    saved['snapshot_id'] = snapshot['snapshot_id']
+            session_id = await run_in_threadpool(history.append, user_id, body.session_id, body.message, saved)
+            reply = {**reply, 'session_id': session_id}
+        except Exception:
+            logger.warning('Chat history save failed')
+    return reply
+
+
+async def _dispatch_unified(service, user_id, body):
     if body.historical_input is not None and not body.analytics_mode:
         raise HTTPException(422, 'Historical analytics inputs require analytics mode.')
     if (body.continuation_id is not None or body.continuation_action_id is not None) and not body.analytics_mode:

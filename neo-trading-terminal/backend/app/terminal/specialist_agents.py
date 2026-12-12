@@ -6,6 +6,14 @@ from app.terminal.agent_scope import report_scope, specialist_scope
 from app.terminal.options_model import build_model
 from app.terminal.options_snapshot import OptionsContext
 
+ANSWER_FORMAT = (
+    'Format the answer string for a trader: start with a direct one- or two-sentence answer. '
+    'When comparing figures, use a GitHub-flavored Markdown table with two to five columns '
+    'and units in column headings. When useful, add a What this means section with at most '
+    'four bullets and a Limitations section with at most three relevant bullets. '
+    'Keep it under about 250 words. Do not include raw JSON, HTML, or code fences. '
+    'Keep every existing evidence, citation, and refusal requirement.'
+)
 
 def _build(agent_id, config, tools, scope, *, snapshot=None, stream: bool = False, parse_response: bool | None = None):
     if scope.agent_id != agent_id:
@@ -28,7 +36,7 @@ def _build(agent_id, config, tools, scope, *, snapshot=None, stream: bool = Fals
     elif parse_response is not None:
         agent_kwargs['parse_response'] = parse_response
 
-    instructions = list(scope.instructions)
+    instructions = [*scope.instructions, ANSWER_FORMAT]
     if isinstance(snapshot, dict):
         if 'snapshot_id' in snapshot:
             snap_id = str(snapshot['snapshot_id'])
