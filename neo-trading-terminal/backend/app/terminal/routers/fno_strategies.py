@@ -19,7 +19,7 @@ from .fno_market import Reader, read
 from .options_agent import get_user_id
 
 router = APIRouter(prefix="/strategies")
-from app.terminal.fno_replay import Rules, Replay, price_legs, simulate
+from app.terminal.fno_replay import ArchiveReplay, Rules, Replay, price_legs, simulate
 
 
 @router.get("/builder/rules")
@@ -59,6 +59,56 @@ def replay(body: Replay, reader: Reader, response: Response):
                 ORDER BY sampled_at""", ([leg.instrument for leg in body.rules.legs], body.start, body.end, body.end))
             return simulate(body, rows)
     return read(response, query)
+
+
+def _archive(request):
+    archive = getattr(request.app.state, "nse_archive", None)
+    if archive is None:
+        raise HTTPException(503, "The NSE daily archive is not configured (set NSE_ARCHIVE_DSN).")
+    return archive
+
+
+@router.get("/builder/archive/instruments")
+async def archive_replay_instruments(request: Request, symbol: Annotated[str, Query(min_length=1, max_length=64)],
+                                     expiry: date | None = None):
+    get_user_id(request)
+    archive = _archive(request)
+    symbol = symbol.strip().upper()
+    try:
+        if expiry is None:
+            expiries = await run_in_threadpool(archive.option_expiries, symbol)
+            return {"symbol": symbol, "expiries": [e.isoformat() for e in expiries]}
+        instruments = await run_in_threadpool(archive.replay_instruments, symbol, expiry)
+        return {"symbol": symbol, "expiry": expiry.isoformat(), "instruments": instruments}
+    except Exception:
+        raise HTTPException(503, "The NSE daily archive is unavailable.") from None
+
+
+@router.post("/builder/archive/backtest")
+async def archive_replay(body: ArchiveReplay, request: Request):
+    get_user_id(request)
+    archive = _archive(request)
+    try:
+        rows = await run_in_threadpool(archive.replay_rows, [leg.instrument for leg in body.rules.legs], body.start, body.end)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except Exception:
+        raise HTTPException(503, "The NSE daily archive is unavailable.") from None
+    result = simulate(body, rows)
+    days = sorted({r["sampled_at"] for r in rows})
+    warnings = []
+    try:
+        for symbol in sorted({leg.instrument.split(":")[0] for leg in body.rules.legs}):
+            jumps = [d for d in await run_in_threadpool(archive.adjustment_days, symbol) if body.start < d <= body.end]
+            if jumps:
+                warnings.append(f"{symbol} has a split or bonus on {', '.join(d.isoformat() for d in jumps)}. "
+                                "Archive prices are not adjusted, so moves across that day are not real.")
+    except Exception:
+        warnings.append("Could not check for splits or bonuses in this window.")
+    return {**result, "source": "nse_daily_archive", "price_basis": "daily close (bid = ask = close, no spread)",
+            "first_day": days[0] if days else None, "last_day": days[-1] if days else None, "warnings": warnings,
+            "note": ("The signal fires on one close and the entry fills at the next close all legs share. "
+                     "The exit mark is the last close all legs share, so an option is marked on its final traded day, not settled.")}
 
 
 @router.post("/builder/live")

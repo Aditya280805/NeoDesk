@@ -64,6 +64,59 @@ class NseArchive:
             row = c.execute('SELECT min(day) FROM nse_daily_history.calls WHERE symbol = %s AND lot IS NOT NULL', [symbol]).fetchone()
         return row[0] if row else None
 
+    def option_expiries(self, symbol):
+        """Every expiry the archive has calls (or puts) for, newest first."""
+        with self._conn() as c:
+            if c.execute("SELECT to_regclass('nse_daily_history.puts')").fetchone()[0]:
+                sql = ('SELECT expiry FROM nse_daily_history.calls WHERE symbol = %s '
+                       'UNION SELECT expiry FROM nse_daily_history.puts WHERE symbol = %s ORDER BY 1 DESC')
+                return [r[0] for r in c.execute(sql, [symbol, symbol]).fetchall()]
+            sql = 'SELECT DISTINCT expiry FROM nse_daily_history.calls WHERE symbol = %s ORDER BY 1 DESC'
+            return [r[0] for r in c.execute(sql, [symbol]).fetchall()]
+
+    def replay_instruments(self, symbol, expiry):
+        """The stock plus every call/put strike quoted for one expiry, as replay instrument ids."""
+        with self._conn() as c:
+            out = [{'id': symbol, 'kind': 'equity', 'expiry': None, 'strike': None, 'lot': None}]
+            tables = [('call', 'C', 'calls')]
+            if c.execute("SELECT to_regclass('nse_daily_history.puts')").fetchone()[0]:
+                tables.append(('put', 'P', 'puts'))
+            for kind, prefix, table in tables:
+                sql = (f'SELECT strike, max(lot) FROM nse_daily_history.{table} '
+                       'WHERE symbol = %s AND expiry = %s GROUP BY strike ORDER BY strike')
+                for strike, lot in c.execute(sql, [symbol, expiry]).fetchall():
+                    out.append({'id': f'{symbol}:{expiry.isoformat()}:{prefix}{_text(strike)}', 'kind': kind,
+                                'expiry': expiry.isoformat(), 'strike': _text(strike), 'lot': lot})
+        return out
+
+    def replay_rows(self, ids, start, end):
+        """Daily closes for replay instrument ids: {instrument_id, sampled_at, payload: {bid, ask}}, bid = ask = close."""
+        from decimal import Decimal, InvalidOperation
+        rows = []
+        with self._conn() as c:
+            has_puts = bool(c.execute("SELECT to_regclass('nse_daily_history.puts')").fetchone()[0])
+            for id in ids:
+                parts = id.split(':')
+                if len(parts) == 1:
+                    sql = ('SELECT day, close FROM nse_daily_history.stocks WHERE symbol = %s '
+                           'AND day BETWEEN %s AND %s AND close > 0 ORDER BY day')
+                    found = c.execute(sql, [parts[0], start, end]).fetchall()
+                elif len(parts) == 3 and parts[2][:1] in ('C', 'P'):
+                    try:
+                        expiry, strike = date.fromisoformat(parts[1]), Decimal(parts[2][1:])
+                    except (ValueError, InvalidOperation):
+                        raise ValueError(f'Unknown archive instrument {id}') from None
+                    table = 'calls' if parts[2][0] == 'C' else 'puts'
+                    found = []
+                    if table == 'calls' or has_puts:
+                        sql = (f'SELECT day, close FROM nse_daily_history.{table} WHERE symbol = %s AND expiry = %s '
+                               'AND strike = %s AND day BETWEEN %s AND %s AND close > 0 ORDER BY day')
+                        found = c.execute(sql, [parts[0], expiry, strike, start, end]).fetchall()
+                else:
+                    raise ValueError(f'Unknown archive instrument {id}')
+                rows += [{'instrument_id': id, 'sampled_at': day, 'payload': {'bid': close, 'ask': close}} for day, close in found]
+        return sorted(rows, key=lambda r: r['sampled_at'])
+
     def dataset(self, symbol, start=None, end=None):
         """Build an in-memory dataset for one symbol. Returns None if the symbol has no stock rows."""
         with self._conn() as c:

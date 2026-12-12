@@ -1,5 +1,5 @@
 """Replay user-defined option legs against shared minute samples."""
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
@@ -33,6 +33,21 @@ class Replay(BaseModel):
     def window(self):
         if not timedelta() < self.end - self.start <= timedelta(days=7):
             raise ValueError("Choose a window up to seven days")
+        return self
+
+
+class ArchiveReplay(BaseModel):
+    """Replay over the NSE daily archive: one sample per trading day (the close), up to five years."""
+    rules: Rules
+    start: date
+    end: date
+
+    @model_validator(mode="after")
+    def window(self):
+        if not timedelta() < self.end - self.start <= timedelta(days=5 * 366):
+            raise ValueError("Choose a window up to five years")
+        if any(len(leg.instrument.split(":")) not in (1, 3) for leg in self.rules.legs):
+            raise ValueError("Pick instruments from the NSE daily archive")
         return self
 
 

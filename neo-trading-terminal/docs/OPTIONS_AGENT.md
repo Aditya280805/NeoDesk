@@ -638,3 +638,15 @@ sells `call_contract_id` (higher strike) at the bid, then credits the spread's v
 refused. Drafts take `long_call_otm_percent` (bought call) and `call_otm_percent` (sold call), and default capital covers
 every cycle's net debit, because each spread can expire worthless. Spreads work on the NSE archive (calls only); short
 puts and collars still need put prices, which the archive does not have yet.
+
+## Strategy builder replay on the NSE daily archive
+
+The builder's minute-quote replay (`POST /api/options-platform/strategies/builder/backtest`) stays limited to 7 days.
+Archive mode replays the same rules over up to five years of daily closes:
+
+- `GET .../builder/archive/instruments?symbol=X` lists expiries; adding `&expiry=YYYY-MM-DD` lists the stock and every
+  quoted strike, as ids `X` and `X:YYYY-MM-DD:C<strike>` / `P<strike>`.
+- `POST .../builder/archive/backtest` with `{rules, start, end}` (dates). Each trading day's close is one sample with
+  bid = ask = close. The signal fires on one close, entry fills at the next shared close, and the last shared close marks
+  the position (an option is marked on its final traded day, not settled). The response warns when a split or bonus
+  falls inside the window, because archive prices are unadjusted.
