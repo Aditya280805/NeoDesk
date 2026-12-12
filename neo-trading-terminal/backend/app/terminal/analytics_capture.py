@@ -6,7 +6,7 @@ results contain calculated evidence only, never raw portfolio/account envelopes.
 import asyncio
 import time
 from dataclasses import dataclass,field
-from datetime import datetime, UTC
+from datetime import date, datetime, UTC
 from threading import Event
 from contextlib import contextmanager
 
@@ -37,8 +37,10 @@ class CapturedAnalytics:
 
 
 class AnalyticsCaptureService:
-    def __init__(self,market,store,snapshots,portfolio_service,*,work=None,catalogue=None,risk_policy_reader=None,advisory_enabled=False):
+    def __init__(self,market,store,snapshots,portfolio_service,*,work=None,catalogue=None,risk_policy_reader=None,advisory_enabled=False,
+                 risk_free_rate_percent=None,risk_free_rate_source='operator-configured'):
         self.market,self.store,self.snapshots,self.portfolio = market,store,snapshots,portfolio_service
+        self.risk_free_rate_percent,self.risk_free_rate_source = risk_free_rate_percent,risk_free_rate_source
         self.work = work if work is not None else BoundedWork()
         self.catalogue = catalogue
         self.risk_policy_reader = risk_policy_reader
@@ -66,6 +68,47 @@ class AnalyticsCaptureService:
         except BaseException:
             cancelled.set()
             raise
+
+    def _live_surface(self,user_id,context,chain,matched,quote_depth,deadline,check):
+        """Declared Black-76 inputs from captured sources; see live_surface_inputs."""
+        from .live_surface_inputs import build_surface_inputs, parse_future_quote
+        empty = lambda reasons: {'inputs':None,'basis':{},'reasons':reasons,'limitations':[],'refs':[]}
+        try:
+            expiry = date.fromisoformat(expiry_identity(chain.get('expiry')))
+            as_of = datetime.fromisoformat(chain['retrieved_at'])
+        except (TypeError,ValueError,KeyError):
+            return empty({'surface_rows':'chain_expiry_or_capture_time_unresolved'})
+        if self.risk_free_rate_percent is None:
+            return empty({'rate':'risk_free_rate_not_configured'})
+        kinds = {contract.instrument_id:(float(contract.strike),'CALL' if contract.kind=='call' else 'PUT')
+                 for contract in matched if contract.strike is not None and contract.kind in ('call','put')}
+        option_quotes = {kinds[quote['contract_id']]:quote for quote in (quote_depth or {}).get('quotes',()) if quote['contract_id'] in kinds}
+        future_quote, refs, reasons = None, [], {}
+        if self.catalogue is None or context.exchange!='nse_fo':
+            reasons['future_quote'] = 'futures_quote_adapter_supports_nse_only'
+        else:
+            check()
+            futures = [item for item in self.catalogue.search(query=context.underlying,exchange='nse_fo',kind='FUTURE',limit=200)['items']
+                       if item.get('underlying')==context.underlying and item.get('expiry')==expiry.isoformat()]
+            if len(futures)!=1:
+                reasons['future_quote'] = 'no_unambiguous_same_expiry_future' if futures else 'no_same_expiry_future_listed'
+            elif not futures[0].get('token') or futures[0].get('id')!='nse_fo|'+str(futures[0]['token']):
+                reasons['future_quote'] = 'contradictory_future_catalogue_token'
+            else:
+                try:
+                    rows = self.market.call('quotes',user_id=user_id,quote_type='all',deadline_monotonic=deadline,
+                        instrument_tokens=[{'exchange_segment':'nse_fo','instrument_token':str(futures[0]['token'])}])
+                except BrokerError:
+                    reasons['future_quote'] = 'broker_future_quote_unavailable'
+                else:
+                    check()
+                    future_quote = parse_future_quote(rows,futures[0]['token'])
+                    if future_quote is not None:
+                        refs.append(f"kotak-future-quote:{futures[0]['id']}:{datetime.now(UTC).isoformat()}")
+        built = build_surface_inputs(chain.get('rows',[]),expiry=expiry,as_of=as_of,rate_percent=self.risk_free_rate_percent,
+            rate_source=self.risk_free_rate_source,future_quote=future_quote,option_quotes=option_quotes,
+            contract_ids={value:key for key,value in kinds.items()})
+        return {**built,'reasons':{**reasons,**built['reasons']},'refs':refs if built['inputs'] is not None else []}
 
     def _check(self,user_id,generation,deadline):
         if time.monotonic()>=deadline:
@@ -102,6 +145,8 @@ class AnalyticsCaptureService:
         candidate_contracts = []
         history_source = None
         history_reason = None
+        live_surface = None
+        matched = ()
         imported_tools = set()
         candidate_tool = next((name for name in names if name in ('get_nse_oi_microstructure','get_vol_surface_and_greeks')),None)
         if historical_input is not None:
@@ -222,9 +267,13 @@ class AnalyticsCaptureService:
                                 coverage['quote_depth'] = dict(scope='catalogue_matched_contracts_only',requested=len(matched),returned=len(depth.quotes),
                                     reported_bid_ask_pairs=reported_pairs,exchange_timestamp_verified=False,underlying_identity_verified=False)
                                 limitations.extend(depth.limitations)
-        # Do not reconstruct Greeks, return history, margins or verified contract
-        # identities from the chain's LTP-only rows. Their source adapters must
-        # supply those inputs explicitly in a future capture extension.
+                if 'get_vol_surface_and_greeks' in names and 'surface_rows' not in inputs:
+                    live_surface = self._live_surface(user_id,context,chain,matched,quote_depth,deadline,lambda:check(generation))
+                    if live_surface['inputs'] is not None:
+                        inputs.update(live_surface['inputs'])
+        # Greeks come only from the explicit live surface adapter above (declared
+        # forward/rate) or user-declared surface rows; never from LTP rows alone.
+        # Return history, margins and verified identities are not reconstructed.
         if self.catalogue is not None and 'check_sebi_and_mwpl_compliance' in names:
             import httpx
             from zoneinfo import ZoneInfo
@@ -311,6 +360,13 @@ class AnalyticsCaptureService:
                 if depth_reason is not None:
                     item = item.model_copy(update={'unavailable_reasons':{**item.unavailable_reasons,'quote_depth':depth_reason},
                         'status':'PARTIAL' if item.status=='AVAILABLE' else item.status})
+            if name=='get_vol_surface_and_greeks' and live_surface is not None:
+                item = item.model_copy(update={
+                    'status':'PARTIAL' if item.status=='AVAILABLE' else item.status,
+                    'source_refs':(*item.source_refs,*live_surface['refs']),
+                    'coverage':{**item.coverage,'surface_input_basis':live_surface['basis']},
+                    'unavailable_reasons':{**item.unavailable_reasons,**live_surface['reasons']},
+                    'limitations':(*item.limitations,*live_surface['limitations'])})
             if imported is not None and name in imported_tools:
                 item = item.model_copy(update={'observed_at':imported.observed_at,
                     'status':'PARTIAL' if item.status=='AVAILABLE' else item.status,

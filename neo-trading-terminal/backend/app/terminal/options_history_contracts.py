@@ -64,6 +64,8 @@ class HistoricalEntry(FrozenContract):
     stock_contract_id:Identifier
     call_contract_id:Identifier
     put_contract_id:Identifier|None=None
+    # Bull call spread: the bought (lower-strike) call; call_contract_id is the sold (higher-strike) call.
+    long_call_contract_id:Identifier|None=None
     quantity:PositiveInt
 
 class InitialInventory(FrozenContract):
@@ -73,7 +75,7 @@ class InitialInventory(FrozenContract):
 
 class BacktestRequest(FrozenContract):
     dataset_id:UUID
-    kind:Literal['covered_call','collar']
+    kind:Literal['covered_call','collar','bull_call_spread']
     mode:Literal['hypothetical','owned']
     entries:Annotated[tuple[HistoricalEntry,...],Field(min_length=1,max_length=100)]
     start:AwareDatetime
@@ -82,6 +84,8 @@ class BacktestRequest(FrozenContract):
     initial_inventory:Annotated[tuple[InitialInventory,...],Field(max_length=100)]=()
     costs:HistoricalCosts
     fill_policy:Literal['depth_required','assume_unlimited_depth']='depth_required'
+    # top_up: hold one position of shares and buy only what was called away (a rolling covered call).
+    stock_policy:Literal['buy_each_cycle','top_up']='buy_each_cycle'
     quote_max_age_seconds:Annotated[int,Field(strict=True,ge=1,le=86400)]
     valuation_times:Annotated[tuple[AwareDatetime,...],Field(max_length=10000)]=()
     @model_validator(mode='after')
@@ -89,10 +93,12 @@ class BacktestRequest(FrozenContract):
         if self.start>=self.end or self.initial_capital<=0:raise ValueError('Positive capital and ordered range required')
         if self.mode=='hypothetical' and self.initial_inventory:raise ValueError('Hypothetical has no initial inventory')
         if self.mode=='owned' and not self.initial_inventory:raise ValueError('Owned requires explicit initial inventory')
+        if self.stock_policy=='top_up' and self.mode!='hypothetical':raise ValueError('Top-up applies to hypothetical stock purchases')
+        if self.kind=='bull_call_spread' and (self.mode!='hypothetical' or self.stock_policy!='buy_each_cycle'):raise ValueError('A spread holds no stock')
         if len({x.contract_id for x in self.initial_inventory})!=len(self.initial_inventory):raise ValueError('Duplicate inventory')
         if list(self.entries)!=sorted(self.entries,key=lambda x:x.decision_at) or len({x.decision_at for x in self.entries})!=len(self.entries):raise ValueError('Ordered distinct decisions required')
         for e in self.entries:
-            ids=[e.stock_contract_id,e.call_contract_id]+([e.put_contract_id] if e.put_contract_id else [])
-            if (self.kind=='collar')!=(e.put_contract_id is not None) or len(set(ids))!=len(ids) or not self.start<=e.decision_at<self.end:raise ValueError('Invalid explicit selection')
+            ids=[e.stock_contract_id,e.call_contract_id]+([e.put_contract_id] if e.put_contract_id else [])+([e.long_call_contract_id] if e.long_call_contract_id else [])
+            if (self.kind=='collar')!=(e.put_contract_id is not None) or (self.kind=='bull_call_spread')!=(e.long_call_contract_id is not None) or len(set(ids))!=len(ids) or not self.start<=e.decision_at<self.end:raise ValueError('Invalid explicit selection')
         if any(not self.start<=t<=self.end for t in self.valuation_times):raise ValueError('Valuation outside range')
         return self

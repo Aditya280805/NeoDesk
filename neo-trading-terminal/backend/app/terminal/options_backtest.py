@@ -132,25 +132,39 @@ class HistoricalEngine:
         slip=cost.slippage_per_unit
         prices=[num(quote['bid' if i==1 else 'ask'])+(-slip if i==1 else slip) for i,quote in enumerate(quotes)] if quotes else []
         if any(price<0 for price in prices):qty=0
-        leg_count=len(ids)-(1 if self.request.mode=='owned' else 0)
+        hypothetical=self.request.mode=='hypothetical'
+        held=num(s['inventory'].get(ids[0],'0'))
+        def stock_buy(n):
+            # Rolling covered call: shares already held are reused; only the shortfall is bought.
+            if not hypothetical:return 0
+            return max(0,n-int(held)) if self.request.stock_policy=='top_up' else n
+        max_legs=len(ids)-(0 if hypothetical else 1)
         if qty:
             # Require cash to fund purchases before using premium proceeds.
-            buy_per_unit=(prices[0] if self.request.mode=='hypothetical' else ZERO)+(prices[2] if len(ids)==3 else ZERO)
-            available=max(ZERO,num(s['cash'])-cost.opening_fee_inr*leg_count)
-            if buy_per_unit>0:qty=min(qty,int(available/buy_per_unit)//lots*lots)
+            available=max(ZERO,num(s['cash'])-cost.opening_fee_inr*max_legs)
+            def need(n):return stock_buy(n)*(prices[0] if hypothetical else ZERO)+(n*prices[2] if len(ids)==3 else ZERO)
+            if need(qty)>available:
+                per_lot=need(lots)
+                qty=min(qty,int(available/per_lot)*lots) if per_lot>0 else qty
+                while qty and need(qty)>available:qty-=lots
         trade=dict(index=p['index'],decision_at=e['decision_at'],filled_at=at,quantity=qty,requested_quantity=q,unfilled_quantity=q-qty,status='filled' if qty==q else 'partial' if qty else 'no_fill',legs=[])
         s['trades'].append(trade)
         if not qty:return
+        bought=stock_buy(qty)
+        traded=0
         for i,id in enumerate(ids):
-            if i==0 and self.request.mode=='owned':continue
+            n=bought if i==0 else qty
+            if not n:continue
             direction=-1 if i==1 else 1
-            s['inventory'][id]=text(num(s['inventory'].get(id,'0'))+direction*qty)
-            amount=-direction*qty*prices[i]
+            s['inventory'][id]=text(num(s['inventory'].get(id,'0'))+direction*n)
+            amount=-direction*n*prices[i]
             self._cash(s,at,amount,'fill',id)
-            trade['legs'].append(dict(contract_id=id,side='sell' if direction<0 else 'buy',quantity=qty,price=text(prices[i])))
+            trade['legs'].append(dict(contract_id=id,side='sell' if direction<0 else 'buy',quantity=n,price=text(prices[i])))
+            traded+=1
+        leg_count=traded
         fees=cost.opening_fee_inr*leg_count
         self._cash(s,at,-fees,'opening_fees');s['total_fees']=text(num(s['total_fees'])+fees)
-        s['slippage_cost']=text(num(s['slippage_cost'])+slip*qty*leg_count)
+        s['slippage_cost']=text(num(s['slippage_cost'])+slip*(bought+qty*(len(ids)-1)))
         basis=num(s['initial_basis'][ids[0]]) if self.request.mode=='owned' else prices[0]
         metrics=_metrics(Decimal(qty),basis,num(p['terms'][1]['strike']),prices[1],num(p['terms'][2]['strike']) if len(ids)==3 else None,prices[2] if len(ids)==3 else ZERO,fees+cost.expiry_fee_inr*(len(ids)-1),self.request.initial_capital,'historical fills')
         option_cash=Decimal(qty)*(prices[1]-(prices[2] if len(ids)==3 else ZERO))-fees
@@ -228,7 +242,116 @@ class HistoricalEngine:
             dd=unitized_drawdown([dict(observed_at=p['at'],sequence=i,equity_inr=p['equity']) for i,p in enumerate(curve)])
         return dict(version='options-backtest.1',calculation_version='options-strategy.1',dataset_hash=self.dataset['content_hash'],schema_version=self.dataset['schema_version'],cost_assumptions=self.request.costs.model_dump(mode='json'),implementation_status='implemented',dataset_status=self.dataset['declaration']['dataset_status'],live_verification='unverified',confidence='low' if self.request.fill_policy=='assume_unlimited_depth' else 'offline',assumptions=['User supplied costs; no broker verification.','Physical European settlement is explicitly declared by the dataset, not independently exchange certified.']+(['Unlimited depth explicitly assumed; low confidence.'] if self.request.fill_policy=='assume_unlimited_depth' else []),cash=s['cash'],inventory=s['inventory'],trades=s['trades'],cash_ledger=s['cash_ledger'],equity_curve=curve,attribution=s['attribution'],total_fees=s['total_fees'],slippage_cost=s['slippage_cost'],max_exposure=s['max_exposure'],performance_status=s['performance_status'],max_drawdown=text(dd) if dd is not None else None,net_profit=text(num(last['equity'])-num(s['initial_equity'])) if last['equity'] is not None and s['initial_equity'] is not None and s['performance_status']=='complete' else None,realised_cash_change=text(num(s['cash'])-self.request.initial_capital),annualized_return=None)
 
+class SpreadEngine(HistoricalEngine):
+    """Bull call spread: buy the lower-strike call, sell the higher-strike call, settle the spread at expiry.
+
+    Holds no stock. Both legs share one expiry and one settlement price; the spread's value at expiry,
+    max(S-K_long,0)-max(S-K_short,0), is credited in cash (physical delivery of both legs nets to this).
+    """
+    def __init__(self,dataset,request):
+        self.dataset=dataset;self.request=BacktestRequest.model_validate(request);self.rows=dataset['rows']
+        if self.request.kind!='bull_call_spread':raise ValueError('spread_engine_kind')
+        self.start=stamp(self.request.start);self.end=stamp(self.request.end)
+        self.quotes={};self.contracts={};self.settlements={}
+        for r in self.rows:
+            target=self.contracts if r['row_type']=='contract' else self.quotes if r['row_type']=='quote' else self.settlements if r['row_type']=='settlement' else None
+            if target is not None:target.setdefault(r['contract_id'],[]).append(r)
+        declared=dataset['declaration']['expected_intervals']
+        def covered(id,t):return any(w['contract_id']==id and stamp(w['start'])<=t<=stamp(w['end']) for w in declared)
+        self.plans=[];self.events=[];previous_end=None;relevant=set()
+        for i,e in enumerate(self.request.entries):
+            decision=stamp(e.decision_at);ids=[e.long_call_contract_id,e.call_contract_id];relevant.update(ids)
+            terms=[self.contract(id,decision) for id in ids]
+            if any(t is None for t in terms):raise ValueError('decision_evidence_missing')
+            long,short=terms
+            if any(t['kind']!='call' or t['underlying_id']!=e.stock_contract_id for t in terms):raise ValueError('selection_identity_invalid')
+            if long['expiry']!=short['expiry'] or num(long['strike'])>=num(short['strike']):raise ValueError('selection_expiry_invalid')
+            if short['expiry']<=e.decision_at.date().isoformat():raise ValueError('expiry_not_future')
+            events=[]
+            for t in terms:
+                ss=[x for x in self.settlements.get(t['contract_id'],[]) if when(x['effective_at']).astimezone(e.decision_at.tzinfo).date().isoformat()==t['expiry'] and x['verified']=='true' and x['settlement_rule']==t['settlement_rule']]
+                if len(ss)!=1:raise ValueError('settlement_missing_or_ambiguous')
+                if ss[0]['known_at']>ss[0]['timestamp'] or ss[0]['timestamp']!=ss[0]['effective_at'] or ss[0]['timestamp']>self.end:raise ValueError('settlement_unsupported_period')
+                events.append(ss[0])
+            if len({(x['timestamp'],x['price']) for x in events})!=1:raise ValueError('settlement_conflict')
+            expiry=events[0]['timestamp']
+            if previous_end is not None and decision<=previous_end:raise ValueError('overlapping_positions')
+            previous_end=expiry
+            for id in ids:
+                if self.quote(id,decision) is None:raise ValueError('decision_evidence_missing')
+                if not covered(id,decision):raise ValueError('unsupported_period_undeclared')
+            fills=None;fill_at=decision
+            for t in sorted({q['timestamp'] for q in self.quotes.get(ids[0],[]) if decision<q['timestamp']<expiry and q['timestamp']<=self.end}):
+                candidate=[next((q for q in self.quotes.get(id,[]) if q['timestamp']==t and q['known_at']<=t),None) for id in ids]
+                if all(candidate):
+                    if not all(covered(id,t) for id in ids):raise ValueError('unsupported_period_fill_undeclared')
+                    fills=candidate;fill_at=t;break
+            self.plans.append(dict(index=i,entry=e.model_dump(mode='json'),terms=terms,quotes=fills,fill_at=fill_at,expiry=expiry,settlements=events))
+            self.events.append(dict(at=fill_at,order=1,kind='entry',index=i))
+            self.events.append(dict(at=expiry,order=3,kind='expiry',index=i))
+        if any(g['contract_id'] in relevant and self.start<=g['timestamp']<=self.end for g in dataset['coverage']['gaps']):raise ValueError('unsupported_period_quote_gap')
+        if any(r['row_type']=='corporate_action' and self.start<=r['effective_at']<=self.end and (relevant & set(r['adjusted_contract_ids'].split('|'))) for r in self.rows):
+            raise ValueError('corporate_action_unsupported')
+        for t in sorted({self.start,self.end}|{stamp(t) for t in self.request.valuation_times}|{p['fill_at'] for p in self.plans}):
+            self.events.append(dict(at=t,order=4,kind='valuation'))
+        self.events.sort(key=lambda x:(x['at'],x['order'],x.get('index',0)))
+        self.initial=self.initial_state()
+
+    def _entry(self,s,p,at):
+        e=p['entry'];ids=[t['contract_id'] for t in p['terms']];q=e['quantity'];quotes=p['quotes'];cost=self.request.costs
+        lots=lcm(*(int(t['lot_size']) for t in p['terms']))
+        if q%lots:raise ValueError('quantity_lot_mismatch')
+        qty=q if quotes else 0
+        if quotes:
+            for quote,key in zip(quotes,('ask_quantity','bid_quantity')):
+                if key in quote:qty=min(qty,int(num(quote[key])))
+                elif self.request.fill_policy=='depth_required':qty=0
+        qty=qty//lots*lots
+        slip=cost.slippage_per_unit
+        long_price=num(quotes[0]['ask'])+slip if quotes else ZERO
+        short_price=num(quotes[1]['bid'])-slip if quotes else ZERO
+        if short_price<0:qty=0
+        debit=long_price-short_price
+        fees=cost.opening_fee_inr*2
+        available=num(s['cash'])-fees
+        if qty and debit>0:qty=min(qty,max(0,int(available/(debit*lots)))*lots)
+        if available<0:qty=0
+        trade=dict(index=p['index'],decision_at=e['decision_at'],filled_at=at,quantity=qty,requested_quantity=q,unfilled_quantity=q-qty,status='filled' if qty==q else 'partial' if qty else 'no_fill',legs=[])
+        s['trades'].append(trade)
+        if not qty:return
+        for id,price,direction in ((ids[0],long_price,1),(ids[1],short_price,-1)):
+            s['inventory'][id]=text(num(s['inventory'].get(id,'0'))+direction*qty)
+            self._cash(s,at,-direction*qty*price,'fill',id)
+            trade['legs'].append(dict(contract_id=id,side='buy' if direction>0 else 'sell',quantity=qty,price=text(price)))
+        self._cash(s,at,-fees,'opening_fees');s['total_fees']=text(num(s['total_fees'])+fees)
+        s['slippage_cost']=text(num(s['slippage_cost'])+slip*qty*2)
+        s['positions'][str(p['index'])]=dict(quantity=qty,option_ids=ids,long_strike=p['terms'][0]['strike'],short_strike=p['terms'][1]['strike'],debit=text(debit),opening_fees=text(fees))
+
+    def _expiry(self,s,p,at):
+        position=s['positions'].get(str(p['index']))
+        if not position:return
+        qty=num(position['quantity']);price=num(p['settlements'][0]['price'])
+        value=max(price-num(position['long_strike']),ZERO)-max(price-num(position['short_strike']),ZERO)
+        if value:self._cash(s,at,qty*value,'spread_settlement',position['option_ids'][0])
+        fees=ZERO
+        for id in position['option_ids']:
+            s['inventory'][id]='0'
+            fee=self.request.costs.expiry_fee_inr
+            self._cash(s,at,-fee,'expiry_fees',id);fees+=fee
+        s['total_fees']=text(num(s['total_fees'])+fees)
+        total=qty*(value-num(position['debit']))-num(position['opening_fees'])-fees
+        s['attribution'].append(dict(index=p['index'],settlement_price=text(price),basis_label='spread_debit',spread_value=text(value),debit=position['debit'],
+            realised_profit=text(total),expiry_total_profit=text(total),expiry_difference=None,expiry_expected_profit=None,status='spread_settled',calculation_version='options-strategy.1'))
+        del s['positions'][str(p['index'])]
+
+
+def make_engine(dataset,request):
+    """The engine for a request's strategy kind."""
+    kind=request.kind if isinstance(request,BacktestRequest) else request.get('kind')
+    return SpreadEngine(dataset,request) if kind=='bull_call_spread' else HistoricalEngine(dataset,request)
+
+
 def run_backtest(dataset,request):
-    engine=HistoricalEngine(dataset,request);state=engine.initial
+    engine=make_engine(dataset,request);state=engine.initial
     while state['cursor']<len(engine.events):state=engine.step(state)
     return engine.report(state)

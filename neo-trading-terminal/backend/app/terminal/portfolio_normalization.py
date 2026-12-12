@@ -48,8 +48,18 @@ def resolve_portfolio_instrument(raw,catalogue,*,holding):
                 except ValueError: same=False
                 conflict |= not same
         if conflict: result['identity_status']='invalid'
-        else: result.update(identity_basis='catalogue_match',instrument_id=c.get('id'),exchange=ex or text(c.get('exchange')),token=tok or text(token(c)))
-    if alias_conflict: result.update(identity_status='invalid',identity_basis='provider_fields'); result.pop('instrument_id',None)
+        else:
+            result.update(identity_basis='catalogue_match',instrument_id=c.get('id'),exchange=ex or text(c.get('exchange')),token=tok or text(token(c)))
+            # Only an NSE cash holding matched by exchange + token (not by symbol alone), with no field conflicts,
+            # counts as verified. It gets the same underlying key market contracts use (NSE:<symbol>), so risk
+            # concentration and covered-call evidence can group by it. Provider-supplied keys are never trusted.
+            base=str(c.get('symbol') or '')
+            base=base[:-3] if base.endswith('-EQ') else base
+            if holding and tok and ex=='nse_cm' and c.get('exchange')=='nse_cm' and base and str(c.get('kind') or 'EQUITY').upper() in ('EQUITY','EQ','STOCK'):
+                result.update(identity_status='verified',identity_verified=True,underlying_key=f'NSE:{base.upper()}',underlying_identity_basis='catalogue_token_match')
+    if alias_conflict or result['identity_status'] in ('invalid','ambiguous'):
+        if alias_conflict: result.update(identity_status='invalid',identity_basis='provider_fields'); result.pop('instrument_id',None)
+        result.update(identity_verified=False); result.pop('underlying_key',None); result.pop('underlying_identity_basis',None)
     return result
 
 def row(raw,name,index,catalogue):

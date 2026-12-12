@@ -5,6 +5,8 @@ import { api, failure, Instrument, money } from '@/lib/api'
 import InstrumentPicker from './InstrumentPicker'
 import TradeTicket from './TradeTicket'
 import AskAiLink from './AskAiLink'
+import WhatIfRiskPanel from './WhatIfRiskPanel'
+import { coveredCallSeed, type LegForm } from '@/lib/whatIfRisk'
 import { useQuotes } from '@/lib/useQuotes'
 
 type Position = {
@@ -54,6 +56,7 @@ type Portfolio = {
 }
 
 export default function BrokerPortfolio() {
+  const [whatIfSeed, setWhatIfSeed] = useState<{ legs: LegForm[]; key: number } | undefined>()
   const [data, setData] = useState<Portfolio | null>(null)
   const [refreshRevision, requestRefresh] = useState(0)
   const [error, setError] = useState('')
@@ -341,6 +344,12 @@ export default function BrokerPortfolio() {
                                 <button type="button" onClick={() => void trade(p.instrument_id!)}>
                                   Trade
                                 </button>
+                                {tab === 'holdings' && p.quantity != null && p.quantity > 0 && (
+                                  <button type="button" title={`What-if: sell a covered call on ${p.symbol}`}
+                                    onClick={() => setWhatIfSeed({ legs: coveredCallSeed(p.symbol), key: Date.now() })}>
+                                    What if…
+                                  </button>
+                                )}
                                 <AskAiLink description={`Ask AI about ${p.symbol}`} ask={{ scope: 'portfolio',
                                   question: `Explain my ${p.symbol} ${tab === 'holdings' ? 'holding' : 'position'}: quantity, average cost, current value and P&L, and any data-quality limits.` }} />
                                 {tab === 'positions' && p.quantity != null && p.quantity !== 0 && (
@@ -372,6 +381,7 @@ export default function BrokerPortfolio() {
               </>
             )}
           </section>
+          <WhatIfRiskPanel seed={whatIfSeed} />
           <p className="fine-print">
             Holdings use recent Kotak quotes when available. Available funds are shown separately from investments. Unavailable
             values appear as —. Positions can overlap delivery holdings and are not added to the holdings total.

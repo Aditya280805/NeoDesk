@@ -33,6 +33,9 @@ class Store:
                     id TEXT PRIMARY KEY, symbol TEXT, name TEXT, exchange TEXT,
                     kind TEXT, underlying TEXT, payload TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS instruments_symbol ON instruments(symbol);
+                CREATE TABLE IF NOT EXISTS market_mode (
+                    day TEXT NOT NULL, owner INTEGER NOT NULL, identifier TEXT NOT NULL,
+                    payload_json TEXT NOT NULL, PRIMARY KEY(day, owner, identifier));
                 CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT);
                 CREATE TABLE IF NOT EXISTS account (
                     id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER UNIQUE DEFAULT 1,

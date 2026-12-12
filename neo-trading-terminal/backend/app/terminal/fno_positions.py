@@ -180,3 +180,11 @@ def nearest_lots(catalogue, now):
         elif expiry == expiries[symbol][0]:
             expiries[symbol][1].add(lot)
     return {symbol: lots.pop() for symbol, (_, lots) in expiries.items() if len(lots) == 1}
+
+
+def ranking_holdings(report):
+    """Limit private inputs to the fields used for ranking."""
+    if not report["coverage_known"]:
+        return None
+    return {row["underlying"]: {key: row[key] for key in ("held_shares", "free_shares", "additional_lots")}
+            for row in report["holdings"]}

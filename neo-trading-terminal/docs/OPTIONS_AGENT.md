@@ -239,9 +239,101 @@ invalidates late replies. Data retrieval times are not exchange timestamps;
 exchange freshness is always unverified, including after market close.
 
 OI totals and ratio cover returned strikes only. Missing OI stays unavailable;
-IV, Greeks and bid/ask spreads are unavailable. Trading, personalized strategy
+the chain snapshot itself carries no IV, Greeks or bid/ask spreads (see live
+Greeks below for the analytics path). Trading, personalized strategy
 recommendations, background alerts, external MCP clients, additional agents and
 automatic self-modification are outside this release.
+
+## Live Greeks and implied volatility (analytics)
+
+`get_vol_surface_and_greeks` prices Black-76 Greeks and IV from live captured
+sources when no user-declared surface rows are supplied
+(`backend/app/terminal/live_surface_inputs.py`, wired in `analytics_capture.py`):
+
+- **Forward:** the same-expiry NSE future from the catalogue, quoted through the
+  user's Kotak session (two-sided mid, else last trade). Weekly index expiries
+  have no future, so the forward falls back to ATM put-call parity on two-sided
+  option bid/ask mids. Option LTP never becomes a forward.
+- **Rate:** `OPTIONS_RISK_FREE_RATE_PERCENT` (for example, the 91-day T-bill yield)
+  labelled with `OPTIONS_RISK_FREE_RATE_SOURCE`. It is treated as continuously
+  compounded. While it is unset, the evidence is `UNAVAILABLE` with
+  `rate: risk_free_rate_not_configured`, and no futures quote is requested.
+- **Expiry time:** 15:30 IST on the expiry date.
+- **Premiums:** two-sided option mids where quote depth was captured, else chain
+  last trade. Counts per basis are reported.
+
+Evidence is always `PARTIAL`, with `coverage.surface_input_basis` recording the
+forward value and method, the rate and its source, the expiry-time rule and the
+premium counts. The futures quote reference appears only on this tool's
+`source_refs`. Max pain, PCR and OI walls come from `get_nse_oi_microstructure`.
+
+## Strategy drafts from chat (covered call / collar)
+
+Ask something like "Backtest 2% OTM covered calls on RELIANCE over the last 3 years". The router sends it to the
+`strategy_draft` scope (it can also be pinned with an Ask AI link, `ask_scope=strategy_draft`).
+
+1. **Rules only from the model.** `strategy_draft_agent.py` runs a tool-less extractor. It sees the question plus the
+   underlying names in the user's own validated historical datasets, and returns rules: kind, underlying, call/put OTM %,
+   minimum days to expiry, dates, lots, costs. It never picks contracts, prices or entry times.
+2. **Deterministic resolution.** `strategy_drafts.resolve_draft` turns the rules into an explicit `BacktestRequest`.
+   It makes one entry per expiry cycle with no overlaps: the first quote at least N days before expiry, and the strike
+   nearest the OTM target (a collar's put is never above its call). Every cycle that can't be traded is listed with a
+   reason. The real `HistoricalEngine` dry-runs the schedule before it is shown.
+3. **The user runs it.** The chat shows a draft card with rules, schedule, skipped cycles, assumptions and
+   **Run backtest**. "Adjust rules" re-resolves through `POST /api/options-platform/strategy-drafts/resolve`
+   (owner-scoped, read-only, no model call). Run posts the reviewed request unchanged to the existing
+   `POST /api/options-platform/backtests` job.
+4. **Explain.** When the job completes, the card shows the engine's own numbers ("Not claimed" where the engine
+   declines to value a segment) and an **Explain this result** link into the saved backtest report explanation.
+
+**NSE daily archive.** With `NSE_ARCHIVE_DSN` set (read-only `neodesk_reader` on the local archive), drafts can use
+any of the archive's ~300 stocks when no imported dataset covers them. `nse_archive_history.py` turns daily closes into
+quotes with bid = ask = close, so runs use `assume_unlimited_depth` and are reported as low confidence. Collars are
+refused by the automatic historical draft resolver. To add stock-put closes to the local archive, set
+`NSE_ARCHIVE_WRITE_DSN` for the archive owner and run `python -m app.terminal.nse_archive_puts path/to/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip`
+from `backend`. The importer reads local bhavcopies, and the history adapter includes the resulting put contracts.
+Prices are not adjusted for splits or bonuses, and lot sizes are missing before
+8 July 2024, so by default a draft starts after the later of the two; an explicit earlier start gets a warning.
+Run goes through `POST /api/options-platform/strategy-drafts/run`: the server re-resolves the draft, refuses with 409
+if the schedule no longer matches what was reviewed, saves a trimmed snapshot (only the contracts used) to the
+history store, then queues the job.
+
+Defaults are always stated on the card: zero costs when none are given, a quote age limit taken from the dataset's
+sampling interval, and capital that covers buying the stock in every cycle (unassigned shares are kept, not reused).
+Fees are charged per leg, as the engine does.
+
+## Pre-trade what-if risk
+
+On **Current Portfolio**, the *What-if risk check* panel (or a holding's **What if…** button, which starts a covered
+call) sends proposed legs to `POST /api/options-agent/portfolio/what-if-risk`. `portfolio_whatif.py` copies the live
+snapshot, adds the legs as rows marked `proposed_trade`, runs the same `evaluate_portfolio_risk` with the user's own
+policy before and after, and reports each check as new breach, resolved, worse, better, unchanged or not modelled.
+
+- **Concentration** changes with proposed stock buys and sells. It needs verified underlying keys: an NSE cash
+  holding matched to the catalogue by exchange + token, with no conflicting fields, is verified and keyed
+  `NSE:<symbol>` (`underlying_identity_basis: catalogue_token_match`). Symbol-only matches, other segments and
+  provider-supplied keys stay unverified, so a portfolio containing one reads "cannot assess".
+- **Expiry** includes the proposed option and future legs.
+- **Margin is not modelled**: the broker margin for the legs is unknown, and the panel says so.
+- **Daily loss** is unchanged, because a proposal has no P&L today.
+- An informational exposure block (cash for stock, premium received, the symbol's share of holdings value) is
+  computed from snapshot market values. It is not a policy check.
+
+Nothing is sent to the broker. Selling more stock than you hold, or a stock leg with no price, is refused with 422.
+
+## Covered calls on my holdings (strategy-fit)
+
+On **Strategy Lab → Covered Calls** (signed in to Kotak), *Check my holdings* calls `POST /api/options-agent/portfolio/strategy-fit`
+(`{call_otm_percent, min_days_to_expiry}`). `holding_strategy_fit.py` takes the live snapshot's verified NSE cash
+holdings (`underlying_key NSE:<symbol>`, at most 25), and for each one in the NSE archive runs the same resolver the
+strategy drafts use to pick one call per monthly expiry. Each cycle is valued as an **overlay on shares already held**:
+premium kept (the call's daily close) minus upside given up (settlement above strike). Shares are never re-bought, so
+these figures avoid the backtest engine's re-buy-every-cycle distortion. Per holding it reports cycles, times called
+away, average premium yield, the result per share versus just holding, and the rupee result for whole lots you hold.
+
+Each row links to a pinned strategy-draft chat (*Backtest*) and a pinned portfolio question that quotes the computed
+numbers. Results are labelled low confidence: daily closes, no fees or taxes, no early assignment, unadjusted prices.
+Returns 503 if `NSE_ARCHIVE_DSN` is not set. Not a recommendation.
 
 ## Verification and release gates
 
@@ -504,3 +596,67 @@ The fallback design was inspired by
 [Indian-Option-MCP](https://github.com/devag7/Indian-Option-MCP).
 See [NSE data usage and sharing](https://www.nseindia.com/static/market-data/nse-data-policy)
 for display and redistribution terms.
+
+## Compare backtests and tweak & rerun
+
+**Strategy Lab → My backtests** lists the user's backtests. Tick two finished runs and press **Compare**:
+`GET /api/options-platform/backtests/compare?a=<id>&b=<id>` (owner-scoped, read-only) returns, for each run,
+cycles, call-aways, cycles with a profit, premium collected (from the cash ledger), net result, return on capital,
+drawdown and fees, plus the rule differences and plain code-computed statements of where B differs from A.
+It never says which run is better. Warnings flag different datasets, capital, cycle counts, incomplete
+performance and daily-close (low-confidence) fills. **Explain the difference** asks the backtest explainer with
+those figures quoted.
+
+Runs started from a draft card keep their draft rules (`options_backtest_drafts`), so comparisons show
+"Call OTM % 2 vs 3", and **Tweak & rerun** offers one-setting changes (call OTM ±1%, entry 7↔14 days, put OTM +1%)
+that open as a new draft card. Nothing runs until the user presses Run.
+
+## Strategy watches (end-of-day alerts)
+
+**Strategy Lab → Watches** lets a user watch a covered-call setup: symbol, call OTM %, minimum days to expiry and an
+alert threshold (premium as a % of the stock close). `WatchService` (`strategy_watch.py`) checks every watch once the
+NSE daily archive has a newer trading day (a background loop every 30 minutes, plus **Check now**). It picks the
+setup with the same rules as strategy drafts: the first expiry at least N days away, then the strike nearest the OTM
+target (higher on a tie), and records one alert per watch per archived day when the premium meets the threshold.
+
+Routes (owner-scoped, read-only over market data): `GET/POST /api/options-platform/strategy-watches`,
+`DELETE /strategy-watches/{id}`, `POST /strategy-watches/check`, `POST /strategy-watches/alerts/read`.
+Alerts carry a plain explanation written by code and a **Backtest this setup** link that opens a strategy draft.
+Premiums are daily closes, not tradable prices; alerts are information, never orders. Intraday rule monitoring needs
+the F&O collector (`fno.quotes_latest`) running with `DATABASE_URL` set, which is not the case today.
+
+## Rolling covered calls and bull call spreads
+
+Backtest requests carry `stock_policy`. Strategy drafts send `top_up`, which buys the shares once and reuses them each
+cycle, buying back only shares that were called away. Default capital covers one position at the most expensive cycle,
+plus 10%. The older `buy_each_cycle` behaviour (a fresh lot every cycle, unassigned shares kept) is still the default
+for requests that don't set it.
+
+`kind='bull_call_spread'` runs on `SpreadEngine`: each entry buys `long_call_contract_id` (lower strike) at the ask and
+sells `call_contract_id` (higher strike) at the bid, then credits the spread's value at expiry,
+`max(S-K_long,0)-max(S-K_short,0)`. No stock is held, and periods with corporate actions on the selected calls are
+refused. Drafts take `long_call_otm_percent` (bought call) and `call_otm_percent` (sold call), and default capital covers
+every cycle's net debit, because each spread can expire worthless. Spreads work on the NSE archive (calls only); short
+puts and collars still need put prices, which the archive does not have yet.
+
+## Strategy builder replay on the NSE daily archive
+
+The builder's minute-quote replay (`POST /api/options-platform/strategies/builder/backtest`) stays limited to 7 days.
+Archive mode replays the same rules over up to five years of daily closes:
+
+- `GET .../builder/archive/instruments?symbol=X` lists expiries; adding `&expiry=YYYY-MM-DD` lists the stock and every
+  quoted strike, as ids `X` and `X:YYYY-MM-DD:C<strike>` / `P<strike>`.
+- `POST .../builder/archive/backtest` with `{rules, start, end}` (dates). Each trading day's close is one sample with
+  bid = ask = close. The signal fires on one close, entry fills at the next shared close, and the last shared close marks
+  the position (an option is marked on its final traded day, not settled). The response warns when a split or bonus
+  falls inside the window, because archive prices are unadjusted.
+
+## Payoff lab
+
+`app/terminal/payoff_engine.py` computes the expiry payoff of up to 8 legs (calls, puts, stock): net debit/credit, max
+profit and max loss (flagged unlimited from the slope past the highest strike), exact breakevens, reward-to-risk and a
+chart curve. With an underlying price, IV and days to expiry it adds chance of profit and the ±1σ expected move from a
+driftless lognormal (model estimates, not forecasts). 23 template shapes (the list follows Indian-Option-MCP, MIT) are
+priced from a chain snapshot; a leg with no traded price stops the build instead of being priced at zero. Without a
+spot, the put-call parity forward at the ATM strike is used and labelled. Routes: `GET /api/options-platform/payoff/templates`,
+`POST .../payoff/template`, `POST .../payoff`. UI: Strategy Lab → Payoff.

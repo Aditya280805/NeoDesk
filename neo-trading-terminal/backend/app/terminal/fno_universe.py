@@ -53,30 +53,35 @@ def catalogue(cash, derivatives, as_of: date):
 
 
 def stream_plan(rows, spots, entitlement):
-    """Cash first, then take one eligible call per equity in each round."""
+    """Cash first, then alternate call and put slots per equity."""
     budget = min(3000, max(0, entitlement))
     cash = sorted((r for r in rows if r["kind"] == "EQUITY"),
                   key=lambda r: (r["underlying"], r["id"]))
     selected = cash[:budget]
     equity_symbols = {r["underlying"] for r in cash}
-    calls = defaultdict(list)
+    options = defaultdict(list)
     for row in rows:
-        if row["option_type"] == "CE" and row["underlying"] in equity_symbols:
-            calls[row["underlying"]].append(row)
+        if row.get("option_type") in {"CE", "PE"} and row["underlying"] in equity_symbols:
+            options[row["underlying"]].append(row)
     queues = deque()
-    for symbol, candidates in sorted(calls.items()):
+    for symbol, candidates in sorted(options.items()):
         expiries = sorted({r["expiry"] for r in candidates})[:2]
         spot = spots.get(symbol)
         if spot is None or spot <= 0:
             continue
-        eligible = [r for r in candidates if r["expiry"] in expiries
-                    and spot <= r["strike"] <= spot * Decimal("1.15")]
-        if eligible:
-            queues.append(deque(sorted(eligible, key=lambda r: (r["expiry"], r["strike"], r["id"]))))
+        calls = deque(sorted((r for r in candidates if r["expiry"] in expiries
+                              and r["option_type"] == "CE" and spot <= r["strike"] <= spot * Decimal("1.15")),
+                             key=lambda r: (r["expiry"], r["strike"], r["id"])))
+        puts = deque(sorted((r for r in candidates if r["expiry"] in expiries
+                             and r["option_type"] == "PE" and 0 < r["strike"] <= spot),
+                            key=lambda r: (r["expiry"], -r["strike"], r["id"])))
+        if calls or puts:
+            queues.append((calls, puts))
+
     while queues and len(selected) < budget:
-        queue = queues.popleft()
-        selected.append(queue.popleft())
-        if queue:
-            queues.append(queue)
+        first, second = queues.popleft()
+        selected.append((first or second).popleft())
+        if first or second:
+            queues.append((second, first))
     ids = {r["id"] for r in selected}
     return selected, [r for r in rows if r["id"] not in ids]

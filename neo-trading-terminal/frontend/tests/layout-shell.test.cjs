@@ -14,3 +14,11 @@ test('Layout topbar and sidebar styling in globals.css support active trader lay
   assert.match(css, /ticker-bar|topbar/i, 'globals.css must style topbar layout')
   assert.match(css, /\.sidebar\s+nav\s+a\.selected/i, 'globals.css must style selected sidebar navigation')
 })
+
+test('workspace groups the finder and strategy lab together', () => {
+  const layout = fs.readFileSync('src/components/Layout.tsx', 'utf8')
+  const menu = layout.slice(layout.indexOf('const routes'), layout.indexOf('function WorkspaceNav'))
+  assert.deepEqual([...menu.matchAll(/label: '([^']+)'/g)].map(match => match[1]), ['Markets','Strategies','AI','Account'])
+  assert.ok(menu.includes("'/opportunities/', 'Opportunities'"))
+  assert.ok(!menu.includes('options-platform'))
+})

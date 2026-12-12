@@ -172,3 +172,24 @@ def test_generic_provider_fields_do_not_establish_risk_semantics():
     r=s.sections['holdings'].rows[0]
     assert r.underlying_key is None and r.underlying_identity_basis is None
     assert r.inventory_coverage is None and r.inventory_coverage_basis is None
+
+
+def test_token_matched_cash_holdings_get_a_verified_underlying_key_for_concentration():
+    from app.terminal.portfolio_risk import evaluate_portfolio_risk
+    cat=[dict(id='nse_cm|1',exchange='nse_cm',token='1',symbol='ABC-EQ',kind='EQUITY'),
+         dict(id='nse_cm|2',exchange='nse_cm',token='2',symbol='XYZ-EQ',kind='EQUITY')]
+    raws=[holding(exchangeIdentifier='1',underlying_key='invented'),
+          dict(exchangeSegment='nse_cm',exchangeIdentifier='2',displaySymbol='XYZ',quantity='1',averagePrice='0.10',ltp='0.20')]
+    s=normalize_portfolio({'holdings':SectionObservation(raw={'data':raws},retrieval_started_at=NOW,retrieval_finished_at=NOW)},cat,observed_at=NOW)
+    a,b=s.sections['holdings'].rows
+    assert (a.identity_verified,a.underlying_key,a.underlying_identity_basis)==(True,'NSE:ABC','catalogue_token_match')
+    assert b.underlying_key=='NSE:XYZ' and a.inventory_coverage is None
+    import sys; sys.path.insert(0,'tests')
+    from test_portfolio_risk import policy as risk_policy
+    policy=risk_policy()
+    report=evaluate_portfolio_risk(s,policy,NOW)
+    concentration=next(c for c in report.findings if c.code=='concentration')
+    assert concentration.outcome=='breach' and Decimal(concentration.measured)==Decimal(75)
+    # A symbol-only match, or a non-cash segment, stays unverified with no key.
+    loose=normalize_portfolio({'holdings':SectionObservation(raw={'data':[holding()]})},cat[:1],observed_at=NOW).sections['holdings'].rows[0]
+    assert loose.identity_verified is False and loose.underlying_key is None

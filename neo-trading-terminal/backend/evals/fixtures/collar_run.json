@@ -1,0 +1,51 @@
+{
+  "strategy_key": "collar",
+  "input_cutoff": "2026-11-23T05:00:00+00:00",
+  "coverage": {
+    "ranked": 1,
+    "candidates": 2,
+    "flagged": 1,
+    "soft_flagged": 0,
+    "blocked": 1
+  },
+  "opportunities": [
+    {
+      "underlying": "ALPHA",
+      "expiry": "2026-12-23",
+      "flags": [],
+      "blocked": false,
+      "metrics": {
+        "days_remaining": 30,
+        "strike": "1050",
+        "put_strike": "950",
+        "call_contract_id": "alpha-ce",
+        "put_contract_id": "alpha-pe",
+        "net_credit": "10",
+        "floor_pct": "-4",
+        "cap_pct": "6",
+        "max_loss_pct": "4",
+        "annualized_net_yield": "12.1666666667"
+      }
+    },
+    {
+      "underlying": "BETA",
+      "expiry": "2026-12-23",
+      "flags": [
+        "put_stale"
+      ],
+      "blocked": true,
+      "metrics": {
+        "days_remaining": 30,
+        "strike": "1050",
+        "put_strike": "950",
+        "call_contract_id": "beta-ce",
+        "put_contract_id": "beta-pe",
+        "net_credit": "15",
+        "floor_pct": "-3.5",
+        "cap_pct": "6.5",
+        "max_loss_pct": "3.5",
+        "annualized_net_yield": "18.25"
+      }
+    }
+  ]
+}

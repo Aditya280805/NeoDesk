@@ -1,0 +1,77 @@
+{
+  "strategy_key": "covered_call",
+  "source": "offline-fixture",
+  "calculator_version": "covered_call.2",
+  "input_cutoff": "2026-11-24T05:00:00+00:00",
+  "coverage": {
+    "ranked": 2,
+    "flagged": 1,
+    "blocked": 1,
+    "soft_flagged": 0,
+    "candidates": 3
+  },
+  "exclusion_counts": {
+    "call_stale": 1
+  },
+  "opportunities": [
+    {
+      "underlying": "ALPHA",
+      "expiry": "2026-12-01",
+      "flags": [],
+      "metrics": {
+        "call_contract_id": "ALPHA-CE",
+        "days_remaining": 7,
+        "lot_size": 100,
+        "downside_cushion_pct": "2",
+        "prob_called": "0.4",
+        "iv": "0.32",
+        "liquidity_score": "80",
+        "risk_adjusted_yield": "50.05714272",
+        "strike": "1050",
+        "gross_premium_yield_pct": "2",
+        "annualized_yield_pct": "104.285714",
+        "if_called_return_pct": "7"
+      }
+    },
+    {
+      "underlying": "BETA",
+      "expiry": "2026-12-29",
+      "flags": [],
+      "metrics": {
+        "call_contract_id": "BETA-CE",
+        "days_remaining": 35,
+        "lot_size": 100,
+        "downside_cushion_pct": "4",
+        "prob_called": "0.2",
+        "iv": "0.32",
+        "liquidity_score": "60",
+        "risk_adjusted_yield": "20.02285728",
+        "strike": "1100",
+        "gross_premium_yield_pct": "4",
+        "annualized_yield_pct": "41.714286",
+        "if_called_return_pct": "14"
+      }
+    },
+    {
+      "underlying": "GAMMA",
+      "expiry": "2026-12-29",
+      "flags": [
+        "call_stale"
+      ],
+      "metrics": {
+        "call_contract_id": "GAMMA-CE",
+        "days_remaining": 35,
+        "lot_size": 100,
+        "downside_cushion_pct": "15",
+        "prob_called": "0.2",
+        "iv": "0.32",
+        "liquidity_score": "60",
+        "risk_adjusted_yield": "20.02285728",
+        "strike": "1150",
+        "gross_premium_yield_pct": "15",
+        "annualized_yield_pct": "156.428571",
+        "if_called_return_pct": "30"
+      }
+    }
+  ]
+}

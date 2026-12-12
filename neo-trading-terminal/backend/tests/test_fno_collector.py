@@ -17,6 +17,18 @@ def test_rest_never_guesses_missing_quote_fields():
     assert payload == {"ltp": "100", "bid": "8", "bid_quantity": "20"}
 
 
+def test_put_ask_only_retains_configured_quantity_unit():
+    from unittest.mock import Mock
+
+    from app.terminal.fno_collector import rest_quotes
+
+    broker = Mock()
+    broker.quotes.return_value = [{"exchange": "nse_fo", "exchange_token": "42",
+                                   "depth": {"sell": [{"price": 10, "quantity": 2}]}}]
+    quote, = rest_quotes(broker, [{"segment": "nse_fo", "token": "42", "id": "put"}], "lots")
+    assert quote["payload"] == {"ask": "10", "ask_quantity": "2", "depth_quantity_unit": "lots"}
+
+
 def test_oldest_batch_excludes_not_due_and_caps_size():
     rows = [{"id": str(i)} for i in range(60)]
     due = {"0": 100, "1": 2}
@@ -108,6 +120,11 @@ def test_report_separates_priority_from_universe_coverage():
     result = report(rows, {"s", "c1"}, quotes, now)["coverage"]
     assert result["priority"] == {"eligible_calls": 1, "fresh_two_sided": 1}
     assert result["universe"] == {"eligible_calls": 2, "fresh_two_sided": 1}
+
+    rows.append(dict(id="p", underlying="ABC", kind="OPTION", option_type="PE", strike=Decimal(95)))
+    quotes["p"] = quote(now, {"bid": "2", "ask": "3"})
+    with_put = report(rows, {"s", "c1", "p"}, quotes, now)["coverage"]["priority"]
+    assert with_put == {"eligible_calls": 1, "fresh_two_sided": 1, "eligible_puts": 1, "fresh_two_sided_puts": 1}
 
 
 def test_service_login_renews_expired_session_and_backs_off(monkeypatch):

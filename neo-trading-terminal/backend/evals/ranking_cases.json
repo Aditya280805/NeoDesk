@@ -1,0 +1,192 @@
+[
+  {
+    "id": "default",
+    "question": "highest gross yield",
+    "filters": {},
+    "expected": {
+      "sort_by": "gross_premium_yield_pct",
+      "underlying": null,
+      "include_flagged": false,
+      "limit": 10
+    },
+    "answer_patterns": [
+      "gross premium yield",
+      "BETA, ₹1100 strike, 2026-12-29 expiry, 4\\.00%"
+    ]
+  },
+  {
+    "id": "annualized",
+    "question": "highest annualized yield",
+    "filters": {},
+    "expected": {
+      "sort_by": "annualized_yield_pct",
+      "underlying": null,
+      "include_flagged": false,
+      "limit": 10
+    },
+    "answer_patterns": [
+      "simple annualized yield",
+      "ALPHA, ₹1050 strike, 2026-12-01 expiry, 104\\.29%"
+    ]
+  },
+  {
+    "id": "annualised",
+    "question": "annualised covered calls",
+    "filters": {},
+    "expected": {
+      "sort_by": "annualized_yield_pct",
+      "underlying": null,
+      "include_flagged": false,
+      "limit": 10
+    },
+    "answer_patterns": [
+      "simple annualized yield",
+      "ALPHA, ₹1050 strike, 2026-12-01 expiry, 104\\.29%"
+    ]
+  },
+  {
+    "id": "called",
+    "question": "return if called",
+    "filters": {},
+    "expected": {
+      "sort_by": "if_called_return_pct",
+      "underlying": null,
+      "include_flagged": false,
+      "limit": 10
+    },
+    "answer_patterns": [
+      "gross if-called return",
+      "BETA, ₹1100 strike, 2026-12-29 expiry, 14\\.00%"
+    ]
+  },
+  {
+    "id": "assigned",
+    "question": "if assigned",
+    "filters": {},
+    "expected": {
+      "sort_by": "if_called_return_pct",
+      "underlying": null,
+      "include_flagged": false,
+      "limit": 10
+    },
+    "answer_patterns": [
+      "gross if-called return",
+      "BETA, ₹1100 strike, 2026-12-29 expiry, 14\\.00%"
+    ]
+  },
+  {
+    "id": "override",
+    "question": "annualized yield for Alpha",
+    "filters": {
+      "underlying": "alpha",
+      "sort_by": "gross_premium_yield_pct"
+    },
+    "expected": {
+      "sort_by": "gross_premium_yield_pct",
+      "underlying": "ALPHA",
+      "include_flagged": false,
+      "limit": 10
+    },
+    "answer_patterns": [
+      "gross premium yield",
+      "ALPHA, ₹1050 strike, 2026-12-01 expiry, 2\\.00%"
+    ]
+  },
+  {
+    "id": "best",
+    "question": "best covered calls",
+    "filters": {},
+    "expected": {
+      "sort_by": "annualized_yield_pct",
+      "min_days": 7
+    },
+    "answer_patterns": [
+      "ALPHA, ₹1050",
+      "104\\.29%"
+    ]
+  },
+  {
+    "id": "days",
+    "question": "best covered calls under 30 days",
+    "filters": {},
+    "expected": {
+      "max_days": 30
+    },
+    "answer_patterns": [
+      "maximum days 30",
+      "max days 1"
+    ]
+  },
+  {
+    "id": "owned",
+    "question": "covered calls on my holdings",
+    "filters": {},
+    "expected": {
+      "holdings_only": true
+    },
+    "answer_patterns": [
+      "my holdings",
+      "BETA, ₹1100",
+      "insufficient shares 1"
+    ]
+  },
+  {
+    "id": "cushion",
+    "question": "safest covered calls",
+    "filters": {},
+    "expected": {
+      "sort_by": "downside_cushion_pct"
+    },
+    "answer_patterns": [
+      "Highest downside cushion",
+      "BETA, ₹1100"
+    ]
+  },
+  {
+    "id": "called-away",
+    "question": "calls least likely to be called away",
+    "filters": {},
+    "expected": {
+      "sort_by": "prob_called"
+    },
+    "answer_patterns": [
+      "Lowest risk-neutral",
+      "BETA, ₹1100 strike, 2026-12-29 expiry, 20\\.00%"
+    ]
+  },
+  {
+    "id": "stock",
+    "question": "covered calls on RELIANCE",
+    "filters": {},
+    "expected": {
+      "underlying": "RELIANCE"
+    },
+    "answer_patterns": [
+      "stock RELIANCE",
+      "No eligible calls"
+    ]
+  },
+  {
+    "id": "market-mode",
+    "question": "Is today good for covered calls?",
+    "filters": {},
+    "expected": {"sort_by": "annualized_yield_pct"},
+    "market_mode": {"regime": "LOW_VOL_RANGE", "label": "Sideways, calm", "vol_source": "india_vix",
+                    "as_of": "2026-11-23", "validated": false, "fit": null},
+    "answer_patterns": ["^Market mode", "Sideways, calm", "India VIX", "Strategy fit is not yet validated"]
+  },
+  {
+    "id": "collar-returns",
+    "question": "Rank collars on ALPHA with expiry 2026-12-23 and max loss 4%",
+    "filters": {},
+    "expected": {"strategy_key": "collar", "sort_by": "annualized_net_yield", "max_loss_pct": "4", "expiry": "2026-12-23"},
+    "answer_patterns": ["ALPHA", "950 put", "12.17%", "expiry floor -4.00%", "expiry cap 6.00%"]
+  },
+  {
+    "id": "collar-loss-and-stale",
+    "question": "Rank collars with loss under 3.9%",
+    "filters": {"include_flagged": true},
+    "expected": {"strategy_key": "collar", "max_loss_pct": "3.9"},
+    "answer_patterns": ["max loss pct 1", "No eligible collars"]
+  }
+]

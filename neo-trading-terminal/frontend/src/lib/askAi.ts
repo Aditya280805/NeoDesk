@@ -1,7 +1,7 @@
 // "Ask AI" deep links: open the unified chat with a question drafted and the specialist pinned.
 // The question is only prefilled; the user still reviews and sends it.
 
-export type PinnedScope = 'chain' | 'portfolio' | 'risk' | 'ranking'
+export type PinnedScope = 'chain' | 'portfolio' | 'risk' | 'ranking' | 'strategy_draft'
 export type ReportKind = 'strategy' | 'scan' | 'alert' | 'backtest'
 export type AskContext = { underlying: string; exchange: string; expiry: string | null }
 
@@ -16,7 +16,7 @@ export type ParsedAsk = {
   report: { kind: ReportKind; id: string } | null
 }
 
-const scopes: readonly string[] = ['chain', 'portfolio', 'risk', 'ranking']
+const scopes: readonly string[] = ['chain', 'portfolio', 'risk', 'ranking', 'strategy_draft']
 const reportKinds: readonly string[] = ['strategy', 'scan', 'alert', 'backtest']
 const QUESTION_LIMIT = 2000
 
@@ -25,6 +25,7 @@ export const scopeLabel: Record<PinnedScope, string> = {
   portfolio: 'Portfolio analysis',
   risk: 'Portfolio risk',
   ranking: 'Covered-call rankings',
+  strategy_draft: 'Strategy drafting',
 }
 
 export function askAiHref(ask: AskAi): string {

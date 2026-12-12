@@ -108,6 +108,7 @@ def create_app(config: Settings):
             await app.state.options_monitoring_service.start()
             await app.state.options_scanner_service.start()
             await app.state.options_backtest_service.start()
+            await app.state.strategy_watches.start()
             task=asyncio.create_task(match_loop())
             tasks = [task]
             if config.database_url and config.fno_dashboard_enabled:
@@ -117,6 +118,7 @@ def create_app(config: Settings):
             try:
                 yield
             finally:
+                await app.state.strategy_watches.stop()
                 await app.state.options_backtest_service.stop()
                 await app.state.options_scanner_service.stop()
                 await app.state.options_monitoring_service.stop()
@@ -144,6 +146,8 @@ def create_app(config: Settings):
 
     app=FastAPI(title='NeoDesk',version='0.3.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
     app.state.store,app.state.market,app.state.paper,app.state.risk_manager,app.state.discovery,app.state.strategy_engine=store,market,paper,risk_manager,discovery,strategy_engine
+    from app.terminal.market_regime import MarketModeService
+    app.state.market_modes = MarketModeService(store, market)
     app.state.feeds = MarketFeeds(market, manager)
     app.state.jwt_secret = config.jwt_secret
     app.state.config = config
@@ -152,6 +156,7 @@ def create_app(config: Settings):
     app.state.portfolio_risk_store = portfolio_risk_store
     app.state.portfolio_service = PortfolioSnapshotService(market, store)
     app.state.options_agent = OptionsAgent(config, store, market, portfolio_service=app.state.portfolio_service, risk_store=portfolio_risk_store)
+    app.state.options_agent.mcp.market_modes = app.state.market_modes
     from app.terminal.options_platform_store import OptionsPlatformStore
     from app.terminal.options_platform_service import OptionsPlatformService
     app.state.options_platform_store = OptionsPlatformStore(store)
@@ -163,6 +168,13 @@ def create_app(config: Settings):
     app.state.options_scanner_service = OptionsScannerService(app.state.options_platform_service)
     from app.terminal.options_backtest_jobs import BacktestService
     app.state.options_backtest_service = BacktestService(app.state.options_platform_store)
+    # Read-only access for chat strategy drafts (owner-scoped loads; no job control).
+    app.state.options_agent.strategy_history = app.state.options_backtest_service.history
+    from app.terminal.nse_archive_history import NseArchive
+    app.state.nse_archive = NseArchive(config.nse_archive_dsn) if config.nse_archive_dsn else None
+    from app.terminal.strategy_watch import WatchService
+    app.state.strategy_watches = WatchService(app.state.options_platform_store, app.state.nse_archive)
+    app.state.options_agent.strategy_archive = app.state.nse_archive
     app.state.catalogue_lock = sync_lock
     app.state.catalogue_sync = sync_status
     app.state.catalogue_sync_by_user = sync_status_by_user
