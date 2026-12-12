@@ -58,7 +58,7 @@ def test_candidate_contract():
     assert set(row) == {"underlying", "expiry", "metrics", "flags", "legs", "blocked"}
     assert row["flags"] == []
     assert set(row["metrics"]) == {
-        "iv", "delta", "prob_called", "iv_reason", "iv_price_basis", "breakeven",
+        "risk_adjusted_yield", "iv", "delta", "prob_called", "iv_reason", "iv_price_basis", "breakeven",
         "downside_cushion_pct", "upside_to_strike_pct", "liquidity_score", "reason",
         "limitations", "earnings_in_window", "earnings_reason",
         "ban_status", "days_remaining", "lot_size", "call_contract_id", "stock_contract_id",

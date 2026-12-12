@@ -39,17 +39,17 @@ def test_rankings_agent_uses_one_scoped_mcp_query_and_matches_dashboard(monkeypa
         base = {"underlying": stock, "legs": [{"instrument_id": suffix, "side": "long", "quantity": 1}]}
         rows = [
             {**base, "expiry": now.date()+timedelta(days=7),
-             "metrics": {"strike": "1050", "gross_premium_yield_pct": "2", "annualized_yield_pct": "104.29"}},
+             "metrics": {"days_remaining": 7, "strike": "1050", "gross_premium_yield_pct": "2", "annualized_yield_pct": "104.29"}},
             {**base, "expiry": now.date()+timedelta(days=35),
-             "metrics": {"strike": "1100", "gross_premium_yield_pct": "4", "annualized_yield_pct": "41.71"}},
-            {**base, "expiry": now.date()+timedelta(days=7), "flags": ["wide_spread"],
+             "metrics": {"days_remaining": 35, "strike": "1100", "gross_premium_yield_pct": "4", "annualized_yield_pct": "41.71"}},
+            {**base, "expiry": now.date()+timedelta(days=7), "flags": ["call_stale"],
              "metrics": {"strike": "1000", "gross_premium_yield_pct": "90", "annualized_yield_pct": "900"}},
         ]
         run = start_run(db, "covered_call", now, "test")
         stale = start_run(db, "covered_call", now-timedelta(minutes=10), "test")
         coverage = {"ranked": 2, "candidates": 3, "flagged": 1, "mwpl_evidence": {"effective_session": str(now.date())}}
-        publish_run(db, run, rows, coverage, {"wide_spread": 1})
-        publish_run(db, stale, rows, coverage, {"wide_spread": 1})
+        publish_run(db, run, rows, coverage, {"call_stale": 1})
+        publish_run(db, stale, rows, coverage, {"call_stale": 1})
         health(db, "collecting", {"contracts": 10, "fresh_contracts": 8,
                                   "last_quote_received_at": now.isoformat(), "freshness_seconds": 120})
 

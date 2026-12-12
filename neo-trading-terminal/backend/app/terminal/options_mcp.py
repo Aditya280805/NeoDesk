@@ -48,6 +48,7 @@ class Capability:
     analytics_json: dict[str, str] = field(default_factory=dict, repr=False)
     analytics_budget: object | None = field(default=None, repr=False)
     ranking_query: RankingQuery | None = None
+    ranking_holdings: dict | None = field(default=None, repr=False)
 
     def bind_analytics(self, evidence, budget):
         from .analytics_contracts import AnalyticsEvidence
@@ -170,7 +171,8 @@ class OptionsMCP:
             key = query.strategy_key
             options = query.model_dump(exclude={'strategy_key'})
             async with asyncio.timeout(remaining):
-                result = await self._work(capability, query_saved_rankings, self.ranking_dsn, key, rate_percent=self.rate_percent, **options)
+                result = await self._work(capability, query_saved_rankings, self.ranking_dsn, key, rate_percent=self.rate_percent,
+                                          holdings=capability.ranking_holdings, **options)
             if result is None:
                 raise ValueError('Strategy is unavailable.')
             return jsonable_encoder(result)
@@ -329,12 +331,16 @@ class OptionsMCP:
             @mcp.tool(annotations={'readOnlyHint': True, 'destructiveHint': False, 'openWorldHint': False})
             async def query_ranked_strategy_opportunities(
                 strategy_key: str = "covered_call", underlying: str | None = None,
-                expiry: str | None = None, sort_by: ReturnSort = "gross_premium_yield_pct",
+                expiry: str | None = None, sort_by: ReturnSort = "annualized_yield_pct",
+                min_days: int = 7, max_days: int | None = None, min_cushion_pct: str | None = None,
+                max_prob_called: str | None = None, min_liquidity: int | None = None, holdings_only: bool = False,
                 limit: int = 10, run_id: str | None = None, include_flagged: bool = False,
             ) -> dict:
                 """Read the request-bound saved Covered Call results and coverage using one ranked query."""
                 try:
                     query = RankingQuery(strategy_key=strategy_key, underlying=underlying, expiry=expiry,
+                                         min_days=min_days, max_days=max_days, min_cushion_pct=min_cushion_pct,
+                                         max_prob_called=max_prob_called, min_liquidity=min_liquidity, holdings_only=holdings_only,
                                          sort_by=sort_by, limit=limit, run_id=run_id, include_flagged=include_flagged)
                     return await self._read_ranking(get_http_request().scope['options_capability'], query)
                 except Exception:
@@ -411,7 +417,7 @@ class OptionsMCP:
                 sock.close()
 
     @asynccontextmanager
-    async def connection(self, user_id, context, run_id, *, scope='chain', session_generation=None, force_refresh=False, deadline_monotonic=None, risk_policy=None, selected_report=None, harness=None, analytics_evidence=None, analytics_budget=None, ranking_query=None):
+    async def connection(self, user_id, context, run_id, *, scope='chain', session_generation=None, force_refresh=False, deadline_monotonic=None, risk_policy=None, selected_report=None, harness=None, analytics_evidence=None, analytics_budget=None, ranking_query=None, ranking_holdings=None):
         if not self.ready:
             raise HTTPException(503, 'Options monitoring is unavailable. The internal MCP service is not ready.')
         from agno.tools.mcp import MCPTools
@@ -433,6 +439,7 @@ class OptionsMCP:
                     or analytics_evidence is not None):
                 raise ValueError('Ranking requires a signed-in owner and a captured market query')
             capability.ranking_query = ranking_query
+            capability.ranking_holdings = ranking_holdings if ranking_query.holdings_only else None
         if analytics_evidence is not None:
             capability.bind_analytics(analytics_evidence,analytics_budget)
         if scope in ('strategy','scan','alert','backtest'):

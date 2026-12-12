@@ -10,6 +10,9 @@ const returns = [
   ['gross_premium_yield_pct', 'Gross premium yield'],
   ['annualized_yield_pct', 'Annualized yield'],
   ['if_called_return_pct', 'If-called return'],
+  ['downside_cushion_pct', 'Downside cushion'],
+  ['prob_called', 'ITM probability (risk-neutral)'],
+  ['risk_adjusted_yield', 'Risk-adjusted yield'],
 ] as const
 type Sort = typeof returns[number][0]
 type Candidate = {
@@ -98,7 +101,7 @@ function StrategyView({ definition }: { definition: Definition }) {
 }
 
 function Yields({ strategy, visible }: { strategy: string; visible: boolean }) {
-  const [filters, setFilters] = useState<Filters>({ underlying: '', expiry: '', sort: 'gross_premium_yield_pct', flagged: false })
+  const [filters, setFilters] = useState<Filters>({ underlying: '', expiry: '', sort: 'annualized_yield_pct', flagged: false })
   const [page, setPage] = useState({ offset: 0, run: '', refresh: 0 })
   const [data, setData] = useState<{ query: string; run: Ranking | null; state: string }>()
   const [error, setError] = useState<{ query: string; message: string }>()
@@ -147,7 +150,7 @@ function Yields({ strategy, visible }: { strategy: string; visible: boolean }) {
       <label>Rank by <select value={filters.sort} onChange={e => filter({ sort: e.target.value as Sort })}>
         {returns.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
       </select></label>
-      <label><input type="checkbox" checked={filters.flagged} onChange={e => filter({ flagged: e.target.checked })} /> Include flagged</label>
+      <label><input type="checkbox" checked={filters.flagged} onChange={e => filter({ flagged: e.target.checked })} /> Show blocked</label>
       {page.run && <button type="button" onClick={() => setPage(previous => ({ offset: 0, run: '', refresh: previous.refresh + 1 }))}>Show latest ranking</button>}
     </div>
     {failureMessage && <p role="alert">{failureMessage}</p>}
@@ -156,6 +159,7 @@ function Yields({ strategy, visible }: { strategy: string; visible: boolean }) {
     {run && <>
       <p>{label(data?.state ?? 'unavailable')} · Run as of {time(run.input_cutoff)} · {String(run.coverage.ranked ?? 0)} ranked · {String(run.coverage.flagged ?? 0)} flagged
         {' · '}{run.coverage.mwpl_evidence ? 'NSE ban report verified for this run' : 'NSE ban status unavailable'}</p>
+      <p className="fine-print">Minimum 7 days to expiry. Banned or unknown MWPL status blocks a call. Wide spreads and unverified bid size are warnings.</p>
       {Object.keys(run.exclusion_counts).length > 0 && <details><summary>Exclusion reasons</summary><ul>
         {Object.entries(run.exclusion_counts).map(([reason, count]) => <li key={reason}>{label(reason)} · {count}</li>)}
       </ul></details>}
@@ -166,9 +170,9 @@ function Yields({ strategy, visible }: { strategy: string; visible: boolean }) {
           <th scope="row">{row.underlying}</th><td>{row.expiry}</td><td>{text(row.metrics.days_remaining)}</td>
           <td>{text(row.metrics.strike)}</td><td>{text(row.metrics.lot_size)}</td><td>{text(row.metrics.stock_price)}</td>
           <td>{text(row.metrics.call_bid)}</td><td>{text(row.metrics.call_ask)}</td>
-          {returns.map(([key]) => <td key={key}>{percent(row.metrics[key])}</td>)}
+          {returns.map(([key]) => <td key={key}>{percent(key === 'prob_called' && row.metrics[key] != null ? Number(row.metrics[key]) * 100 : row.metrics[key])}</td>)}
           <td>{time(row.metrics.call_quote_at)}</td><td>{ageAtRun(row.metrics.call_quote_at, run.input_cutoff)}</td>
-          <td>{text(row.metrics.ban_status)}</td><td>{row.flags.length ? row.flags.map(label).join(', ') : '—'}</td>
+          <td>{text(row.metrics.ban_status)}</td><td>{row.flags.length ? row.flags.map(flag => <span key={flag} className="badge">{label(flag)}</span>) : '—'}</td>
           <td><div className="table-actions">
             {strategy === 'covered_call' && <a target="_blank" rel="noopener" href={`/options-platform/?run=${run.id}&opportunity=${row.id}`}>Analyze <span className="sr-only">(new tab)</span></a>}
             {strategy === 'covered_call' && <AskAiLink description={`Ask AI about the ${row.underlying} ${text(row.metrics.strike)} covered call`} ask={{ scope: 'ranking',

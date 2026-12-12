@@ -31,10 +31,10 @@ def test_default_yields_response(monkeypatch):
     response = TestClient(app).get("/api/options-platform/strategies/covered_call/yields")
     assert response.status_code == 200
     data = response.json()
-    assert set(data) == {"strategy", "run", "offset", "limit", "ranking_state", "metric_definitions"}
+    assert set(data) == {"strategy", "run", "offset", "limit", "ranking_state", "metric_definitions", "filters"}
     assert (data["offset"], data["limit"], data["ranking_state"]) == (0, 50, "stale")
     assert data["run"]["total"] == 2
-    assert [row["underlying"] for row in data["run"]["opportunities"]] == ["BETA", "ALPHA"]
+    assert [row["underlying"] for row in data["run"]["opportunities"]] == ["ALPHA", "BETA"]
     assert data["metric_definitions"] == rankings.METRICS
 
 

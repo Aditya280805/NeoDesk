@@ -83,23 +83,36 @@ def strategies(response: Response, reader: Reader):
 
 
 @router.get("/{key}/yields")
-def yields(request: Request, response: Response, reader: Reader, key: str, run_id: UUID | None = None,
+async def yields(request: Request, response: Response, reader: Reader, key: str, run_id: UUID | None = None,
            underlying: Annotated[str | None, Query(min_length=1, max_length=64, pattern=r'^[A-Za-z0-9_.&-]+$')] = None, expiry: date | None = None,
-           include_flagged: bool = False, sort_by: ReturnSort = "gross_premium_yield_pct",
+           include_flagged: bool = False, sort_by: ReturnSort = "annualized_yield_pct",
+           min_days: Annotated[int, Query(ge=0, le=365)] = 7,
+           max_days: Annotated[int | None, Query(ge=1, le=365)] = None,
+           min_cushion_pct: Annotated[Decimal | None, Query(ge=0, le=100)] = None,
+           max_prob_called: Annotated[Decimal | None, Query(ge=0, le=1)] = None,
+           min_liquidity: Annotated[int | None, Query(ge=0, le=100)] = None,
+           holdings_only: bool = False,
            offset: Annotated[int, Query(ge=0, le=1000000)] = 0, limit: Annotated[int, Query(ge=1, le=100)] = 50):
+    holdings = None
+    if holdings_only:
+        from app.terminal.fno_positions import ranking_holdings
+        holdings = ranking_holdings(await positions(request, response, reader, "covered_call", "broker"))
+
     def query():
         result = query_saved_rankings(
             reader.dsn, key, run_id=run_id, offset=offset, limit=limit,
             rate_percent=getattr(getattr(request.app.state, "config", None), "options_risk_free_rate_percent", None),
             underlying=underlying.upper() if underlying else None, expiry=expiry,
-            include_flagged=include_flagged, sort_by=sort_by,
+            include_flagged=include_flagged, sort_by=sort_by, holdings=holdings,
+            min_days=min_days, max_days=max_days, min_cushion_pct=min_cushion_pct,
+            max_prob_called=max_prob_called, min_liquidity=min_liquidity, holdings_only=holdings_only,
         )
         if result is None:
             raise HTTPException(404, "Strategy is unavailable.")
         if run_id and not result["run"]:
             raise HTTPException(404, "Completed strategy run is unavailable.")
         return result
-    return read(response, query)
+    return await run_in_threadpool(read, response, query)
 
 
 def _size(book, key, lot):

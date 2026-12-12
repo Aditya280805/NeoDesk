@@ -345,6 +345,24 @@ class OptionsAgent:
         context = OptionsContext(underlying=body.underlying, exchange=body.exchange, expiry=body.expiry)
         return await self._run_specialist(user_id, body, specialist_scope('chain', context), context, harness=harness, parent_run_id=parent_run_id)
 
+    async def _ranking_holdings(self, user_id):
+        from datetime import UTC, datetime
+        from .fno_positions import broker_inventory, nearest_lots, position_market, ranking_holdings, reconcile_positions
+        from .fno_store import connect
+        from .portfolio_risk_contracts import PortfolioRiskEnvelope
+
+        snapshot = PortfolioRiskEnvelope.model_validate(await self.portfolio_snapshot(user_id))
+
+        def resolve():
+            with connect(self.mcp.ranking_dsn) as db:
+                catalogue, market = position_market(db)
+            now = datetime.now(UTC)
+            market["nearest_lots"] = nearest_lots(catalogue, now)
+            inventory = broker_inventory(snapshot, catalogue)
+            return ranking_holdings(reconcile_positions("broker", inventory, market, now))
+
+        return await asyncio.to_thread(resolve)
+
     async def covered_call_rankings(self, user_id, body):
         from app.terminal.fno_ranking_answer import ranking_answer
 
@@ -354,7 +372,8 @@ class OptionsAgent:
         deadline = time.monotonic() + 15
         try:
             async with asyncio.timeout_at(deadline):
-                async with self.mcp.connection(user_id, None, str(uuid4()), scope='ranking',
+                holdings = await self._ranking_holdings(user_id) if query.holdings_only else None
+                async with self.mcp.connection(user_id, None, str(uuid4()), scope='ranking', ranking_holdings=holdings,
                                                ranking_query=query, deadline_monotonic=deadline) as connection:
                     result = await connection.ranking(query)
         except TimeoutError:

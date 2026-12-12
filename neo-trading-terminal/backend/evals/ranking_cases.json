@@ -1,7 +1,7 @@
 [
   {
     "id": "default",
-    "question": "best covered calls",
+    "question": "highest gross yield",
     "filters": {},
     "expected": {
       "sort_by": "gross_premium_yield_pct",

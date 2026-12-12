@@ -57,13 +57,60 @@ def snapshot(db, dsn, definition, now, market, run_id=None, rate_percent=None):
         return run
 
 
-def page(run, offset, limit, underlying, expiry, sort_by, include_flagged):
-    rows = [r for r in run["opportunities"] if (include_flagged or BLOCKING_FLAGS.isdisjoint(r["flags"]))
-            and (not underlying or r["underlying"] == underlying) and (not expiry or r["expiry"] == str(expiry))]
+def page(run, offset, limit, underlying, expiry, sort_by, include_flagged, *,
+         min_days=7, max_days=None, min_cushion_pct=None, max_prob_called=None,
+         min_liquidity=None, holdings_only=False, holdings=None):
+    from collections import Counter
+
+    excluded = Counter()
+    rows = []
+    limits = [
+        ("min_days", "days_remaining", min_days, True),
+        ("max_days", "days_remaining", max_days, False),
+        ("min_cushion_pct", "downside_cushion_pct", min_cushion_pct, True),
+        ("max_prob_called", "prob_called", max_prob_called, False),
+        ("min_liquidity", "liquidity_score", min_liquidity, True),
+    ]
+    for row in run["opportunities"]:
+        blocked = bool(BLOCKING_FLAGS.intersection(row["flags"]))
+        if blocked and not include_flagged:
+            continue
+        if underlying and row["underlying"] != underlying:
+            excluded["underlying"] += 1
+            continue
+        if expiry and row["expiry"] != str(expiry):
+            excluded["expiry"] += 1
+            continue
+        metrics = row["metrics"]
+        for name, key, bound, minimum in limits:
+            if bound is None:
+                continue
+            value = metrics.get(key)
+            if value is None or (Decimal(value) < Decimal(bound) if minimum else Decimal(value) > Decimal(bound)):
+                excluded[name] += 1
+                break
+        else:
+            item = dict(row, blocked=blocked)
+            if holdings_only:
+                holding = (holdings or {}).get(row["underlying"], {})
+                lots = holding.get("additional_lots", 0)
+                if holdings is None or lots is None or (holding and holding.get("free_shares") is None):
+                    excluded["coverage_unknown"] += 1
+                    continue
+                lot = metrics.get("lot_size")
+                if not lots or not lot or Decimal(holding["free_shares"]) < lot:
+                    excluded["insufficient_shares"] += 1
+                    continue
+                item.update(held_shares=holding["held_shares"], free_shares=holding["free_shares"],
+                            lots_coverable=min(lots, int(Decimal(holding["free_shares"]) // lot)))
+            rows.append(item)
+
     def order(row):
-        value = row["metrics"][sort_by]
-        return bool(BLOCKING_FLAGS.intersection(row["flags"])), value is None, -Decimal(value or "0"), row["metrics"]["call_contract_id"]
+        value = row["metrics"].get(sort_by)
+        direction = 1 if sort_by == "prob_called" else -1
+        return row["blocked"], value is None, direction * Decimal(value or "0"), row["metrics"]["call_contract_id"]
+
     rows.sort(key=order)
-    return dict(run, total=len(rows), opportunities=[
-        dict(row, blocked=bool(BLOCKING_FLAGS.intersection(row["flags"])), metrics={k: v for k, v in row["metrics"].items() if k != "analysis_quotes"})
+    return dict(run, total=len(rows), filter_exclusions=dict(excluded), opportunities=[
+        dict(row, metrics={k: v for k, v in row["metrics"].items() if k != "analysis_quotes"})
         for row in rows[offset:offset + limit]])

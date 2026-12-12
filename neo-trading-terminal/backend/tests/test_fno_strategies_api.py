@@ -122,7 +122,13 @@ def test_pinned_rankings_and_independent_account_coverage(tmp_path, monkeypatch)
     auth = {"Owner": "7"}
     assert api.get(BASE).status_code == 401
     assert any(row["strategy_key"] == "covered_call" for row in api.get(BASE, headers=auth).json())
-    query = dict(run_id=str(first), underlying="probe", limit=1)
+    query = dict(run_id=str(first), underlying="probe", limit=1, min_days=0, sort_by="gross_premium_yield_pct")
+    owned = api.get(COVERED + "/yields", headers=auth, params={
+        "run_id": str(first), "underlying": "PROBE", "holdings_only": True, "max_days": 30,
+    }).json()["run"]
+    opportunity, = owned["opportunities"]
+    assert (opportunity["held_shares"], opportunity["free_shares"], opportunity["lots_coverable"]) == ("200", "100", 1)
+    assert owned["filter_exclusions"]["max_days"] == owned["filter_exclusions"]["min_days"] == 1
     gross = api.get(COVERED + "/yields", headers=auth, params=query).json()["run"]
     assert gross["total"] == 3 and gross["opportunities"][0]["metrics"]["days_remaining"] == 35
     annualized = api.get(COVERED + "/yields", headers=auth,

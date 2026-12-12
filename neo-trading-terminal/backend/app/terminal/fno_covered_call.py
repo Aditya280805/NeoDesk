@@ -181,6 +181,10 @@ def covered_call_candidates(instruments, banned_symbols, cutoff, expiry_session_
                                          "if_called_return_pct", "gross_premium_per_lot")))
         metrics.update(covered_call_risk(spot, bid, ask, strike, days, rate_percent))
         metrics.update(earnings_in_window=None, earnings_reason="no_corporate_calendar_source")
+        metrics["risk_adjusted_yield"] = None
+        if metrics["prob_called"] is not None and metrics["liquidity_score"] is not None:
+            metrics["risk_adjusted_yield"] = str(Decimal(metrics["annualized_yield_pct"])
+                * (1 - Decimal(metrics["prob_called"])) * Decimal(metrics["liquidity_score"]) / 100)
         exclusions.update(flags)
         coverage["flagged" if flags else "ranked"] += 1
         blocked = bool(BLOCKING_FLAGS.intersection(flags))
