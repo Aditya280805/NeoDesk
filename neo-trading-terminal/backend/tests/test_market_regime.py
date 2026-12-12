@@ -61,3 +61,23 @@ def test_daily_cache_and_demo_isolation(tmp_path):
     service.get(7, "nse_cm|123", now=now)
     service.get(7, "nse_cm|123", now=now)
     assert len(calls) == 4
+
+
+def test_forming_candle_is_excluded_and_close_invalidates_cache(tmp_path):
+    store = Store(tmp_path / "test.db", 1000)
+    calls = []
+
+    class Market:
+        def history(self, identifier, interval, days, user_id):
+            calls.append(identifier)
+            return dict(source="kotak", candles=series(range(100, 200)))
+
+    now = datetime(2025, 4, 10, 9, tzinfo=timezone.utc)
+    service = MarketModeService(store, Market())
+    morning = service.get(7, now=now)
+    assert morning["as_of"] == "2025-04-09"
+    assert morning["vol_source"] == "nifty_realised_vol"
+    assert morning["vix_source"] is None
+    assert service.get(7, now=now)["as_of"] == "2025-04-09"
+    assert service.get(7, now=now+timedelta(hours=2))["as_of"] == "2025-04-10"
+    assert len(calls) == 2

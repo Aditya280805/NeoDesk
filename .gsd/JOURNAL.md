@@ -41,3 +41,13 @@
 - Remaining provider/product limitations: no claim of universal quote availability (Sensex50 previously returned no quote); snapshots are not tick streaming. Research/fundamental/news panels, alerts, SIP, GTT and five-year history remain unavailable.
 
 ---
+
+## 2026-12-12 · Market regime research (Phase 3A)
+
+- Full backend run returned `1009 passed, 12 skipped in 403.31s`. Running the PostgreSQL-dependent files on an isolated server returned `17 passed in 33.61s`.
+- Final focused tests returned `8 passed in 7.62s`. These include two checks added after full-suite collection for fixed-trade regrouping and post-close cache refresh.
+- Offline evaluations passed 6/6 and ranking replay passed 12/12. Frontend tests passed 115/115. Lint passed and the build exported 16 pages on retry after the Next.js advisory.
+- The read-only archive comparison covered 10,162 cycles and 58 expiries. Equal-expiry mean overlay was −0.043% of entry spot. Exact 30-day fills returned +0.129% across 42 expiries. Realised volatility reclassified 13 expiries. Strategy guidance remains disabled.
+- Report and index source hashes are in neo-trading-terminal/docs/superpowers/specs/2026-12-regime-validation.md.
+
+---
