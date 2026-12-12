@@ -341,3 +341,13 @@ html.dark, .auth-page {
 .backtest-tweaks { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; font-size: .85rem; }
 .backtest-compare-drivers { margin: .5rem 0; padding-left: 1.1rem; display: grid; gap: .25rem; }
 .backtest-compare > .primary { justify-self: start; }
+
+/* Strategy watches (end-of-day alerts) */
+.strategy-watches { display: grid; gap: .75rem; margin-bottom: 2rem; }
+.strategy-watch-form { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-end; }
+.strategy-watch-form label { display: grid; gap: .25rem; font-size: .78rem; }
+.strategy-watch-form input { width: 9rem; }
+.strategy-watch-alerts ul { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; }
+.strategy-watch-alerts li { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem .6rem; border-radius: 8px; background: rgba(255,255,255,.03); font-size: .85rem; }
+.strategy-watch-alerts li.unread { border-left: 3px solid var(--accent, #d4a64a); }
+.strategy-watch-links { flex-shrink: 0; }

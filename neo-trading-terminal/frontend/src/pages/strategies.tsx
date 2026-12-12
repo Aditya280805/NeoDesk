@@ -1,9 +1,11 @@
-import { FormEvent, useState, useEffect } from 'react'
+import { FormEvent, useCallback, useState, useEffect } from 'react'
 import { useTerminal } from '@/components/Layout'
 import StrategyBuilder from '@/components/StrategyBuilder'
 import CoveredCalls from '@/components/CoveredCalls'
 import HoldingFitPanel from '@/components/HoldingFitPanel'
 import BacktestCompare from '@/components/BacktestCompare'
+import StrategyWatches from '@/components/StrategyWatches'
+import { isWatchList, unreadCount } from '@/lib/strategyWatch'
 import InstrumentPicker from '@/components/InstrumentPicker'
 import { api, failure, Instrument, money } from '@/lib/api'
 import { useMarketStore } from '@/stores/marketStore'
@@ -24,7 +26,14 @@ type ActiveStrategy = {
 export default function Strategies() {
   const { status, user } = useTerminal()
   const storedEnabled = status?.fno_dashboard_enabled !== false
-  const [view, setView] = useState<'covered_call' | 'backtest' | 'builder' | 'compare'>('covered_call')
+  const [view, setView] = useState<'covered_call' | 'backtest' | 'builder' | 'compare' | 'watches'>('covered_call')
+  const [unread, setUnread] = useState(0)
+  useEffect(() => {
+    let live = true
+    api<unknown>('/options-platform/strategy-watches').then(raw => { if (live && isWatchList(raw)) setUnread(unreadCount(raw)) }).catch(() => {})
+    return () => { live = false }
+  }, [])
+  const clearUnread = useCallback(() => setUnread(0), [])
   const [instrument, setInstrument] = useState<Instrument | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const [error, setError] = useState('')
@@ -149,13 +158,15 @@ export default function Strategies() {
         {storedEnabled && <button type="button" aria-pressed={view === 'builder'} onClick={() => setView('builder')}>Strategy builder</button>}
         {storedEnabled && <button type="button" aria-pressed={view === 'covered_call'} onClick={() => setView('covered_call')}>Covered Calls</button>}
         <button type="button" aria-pressed={view === 'compare'} onClick={() => setView('compare')}>My backtests</button>
+        <button type="button" aria-pressed={view === 'watches'} onClick={() => setView('watches')}>Watches{unread > 0 ? ` (${unread} new)` : ''}</button>
         <button type="button" aria-pressed={view === 'backtest'} onClick={() => setView('backtest')}>Moving-average backtests</button>
       </nav>
       {view === 'compare' && <BacktestCompare />}
+      {view === 'watches' && <StrategyWatches onSeen={clearUnread} />}
       {storedEnabled && view === 'covered_call' && <CoveredCalls />}
       {tradingMode === 'LIVE' && view === 'covered_call' && <HoldingFitPanel />}
       {storedEnabled && view === 'builder' && user && <StrategyBuilder key={user.id} />}
-      <div hidden={storedEnabled ? view !== 'backtest' : view === 'compare'}>
+      <div hidden={storedEnabled ? view !== 'backtest' : view === 'compare' || view === 'watches'}>
       <div className="page-heading">
         <div>
           <h1>Strategy lab<span className="accent">.</span></h1>

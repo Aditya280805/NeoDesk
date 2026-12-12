@@ -115,3 +115,43 @@ async def run_strategy_draft(request:Request):
         try:return run_draft(draft,body.schedule_hash,owner=owner,history=service.history,archive=archive,backtests=service)
         except RuntimeError:raise HTTPException(409,'The data behind this draft changed. Update the preview and review it again.') from None
     return await run_in_threadpool(execute,start)
+
+
+def _watches(request):
+    service=getattr(request.app.state,'strategy_watches',None)
+    if service is None or service.archive is None:raise HTTPException(503,'The NSE archive is not configured on this server.')
+    return service
+
+@history_router.get('/strategy-watches')
+def list_watches(request:Request):
+    owner=get_user_id(request);service=_watches(request)
+    return dict(watches=service.list(owner),alerts=service.alerts(owner),archive=service.archive.summary())
+
+@history_router.post('/strategy-watches')
+async def create_watch(request:Request):
+    """Watch a covered-call setup on the daily archive. Read-only; an alert never places an order."""
+    from ..strategy_watch import WatchBody
+    owner=get_user_id(request);body=await bounded_json(request,WatchBody,4096);service=_watches(request)
+    def create():
+        try:return service.create(owner,body)
+        except ValueError:raise HTTPException(422,f'{body.underlying_id} is not in the NSE archive.') from None
+        except OverflowError:raise HTTPException(409,'You can keep up to 25 watches.') from None
+    return await run_in_threadpool(create)
+
+@history_router.delete('/strategy-watches/{watch_id}')
+def delete_watch(request:Request,watch_id:UUID):
+    owner=get_user_id(request)
+    try:_watches(request).delete(owner,watch_id)
+    except KeyError:raise HTTPException(404,'Watch not found.') from None
+    return dict(deleted=str(watch_id))
+
+@history_router.post('/strategy-watches/check')
+async def check_watches(request:Request):
+    owner=get_user_id(request);service=_watches(request)
+    new=await run_in_threadpool(service.check,owner=owner,force=True)
+    return dict(new_alerts=new,watches=service.list(owner),alerts=service.alerts(owner))
+
+@history_router.post('/strategy-watches/alerts/read')
+def read_alerts(request:Request):
+    owner=get_user_id(request);_watches(request).mark_read(owner)
+    return dict(ok=True)

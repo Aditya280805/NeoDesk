@@ -607,3 +607,17 @@ those figures quoted.
 Runs started from a draft card keep their draft rules (`options_backtest_drafts`), so comparisons show
 "Call OTM % 2 vs 3", and **Tweak & rerun** offers one-setting changes (call OTM ±1%, entry 7↔14 days, put OTM +1%)
 that open as a new draft card. Nothing runs until the user presses Run.
+
+## Strategy watches (end-of-day alerts)
+
+**Strategy Lab → Watches** lets a user watch a covered-call setup: symbol, call OTM %, minimum days to expiry and an
+alert threshold (premium as a % of the stock close). `WatchService` (`strategy_watch.py`) checks every watch once the
+NSE daily archive has a newer trading day (a background loop every 30 minutes, plus **Check now**). It picks the
+setup with the same rules as strategy drafts: the first expiry at least N days away, then the strike nearest the OTM
+target (higher on a tie), and records one alert per watch per archived day when the premium meets the threshold.
+
+Routes (owner-scoped, read-only over market data): `GET/POST /api/options-platform/strategy-watches`,
+`DELETE /strategy-watches/{id}`, `POST /strategy-watches/check`, `POST /strategy-watches/alerts/read`.
+Alerts carry a plain explanation written by code and a **Backtest this setup** link that opens a strategy draft.
+Premiums are daily closes, not tradable prices; alerts are information, never orders. Intraday rule monitoring needs
+the F&O collector (`fno.quotes_latest`) running with `DATABASE_URL` set, which is not the case today.

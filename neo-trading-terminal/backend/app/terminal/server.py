@@ -108,6 +108,7 @@ def create_app(config: Settings):
             await app.state.options_monitoring_service.start()
             await app.state.options_scanner_service.start()
             await app.state.options_backtest_service.start()
+            await app.state.strategy_watches.start()
             task=asyncio.create_task(match_loop())
             tasks = [task]
             if config.database_url and config.fno_dashboard_enabled:
@@ -117,6 +118,7 @@ def create_app(config: Settings):
             try:
                 yield
             finally:
+                await app.state.strategy_watches.stop()
                 await app.state.options_backtest_service.stop()
                 await app.state.options_scanner_service.stop()
                 await app.state.options_monitoring_service.stop()
@@ -167,6 +169,8 @@ def create_app(config: Settings):
     app.state.options_agent.strategy_history = app.state.options_backtest_service.history
     from app.terminal.nse_archive_history import NseArchive
     app.state.nse_archive = NseArchive(config.nse_archive_dsn) if config.nse_archive_dsn else None
+    from app.terminal.strategy_watch import WatchService
+    app.state.strategy_watches = WatchService(app.state.options_platform_store, app.state.nse_archive)
     app.state.options_agent.strategy_archive = app.state.nse_archive
     app.state.catalogue_lock = sync_lock
     app.state.catalogue_sync = sync_status

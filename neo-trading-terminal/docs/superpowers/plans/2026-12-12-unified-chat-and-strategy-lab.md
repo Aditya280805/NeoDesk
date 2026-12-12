@@ -12,8 +12,8 @@
 | 2 | Agent drafts a strategy, user runs the backtest | **Done.** Commits `4db9680`, `226a526` (NSE archive) |
 | 3 | Holding strategy-fit (covered call / collar on what you own) | **Done.** Commit `30cc453`: on-demand (Strategy Lab → Covered Calls) covered-call overlay history per verified holding from the NSE archive. Collars need puts (not in the archive); no nightly job or MCP tool yet |
 | 4 | Pre-trade what-if risk | **Done.** Commit `188f4e7` (also verified token-matched holdings for live concentration) |
-| 5 | Compare backtests and tweak-and-rerun | **Done.** Commit pending: Strategy Lab → My backtests. `GET /options-platform/backtests/compare` gives side-by-side figures and code-computed differences (no winner picked); draft runs now keep their rules, and Tweak & rerun offers one-setting changes as a new draft card |
-| 6 | Monitoring, then alert explanation | Not started |
+| 5 | Compare backtests and tweak-and-rerun | **Done.** Commit `b8fc58b`: Strategy Lab → My backtests. `GET /options-platform/backtests/compare` gives side-by-side figures and code-computed differences (no winner picked); draft runs now keep their rules, and Tweak & rerun offers one-setting changes as a new draft card |
+| 6 | Monitoring, then alert explanation | **Done.** End-of-day watches in Strategy Lab → Watches, checked against the NSE daily archive (user chose EOD; the F&O collector is not running and DATABASE_URL is unset, so live builder-rule checks cannot fire). Alerts carry a code-written explanation and a Backtest link; unread count on the tab |
 | 7 | Engine limits (replay longer than 7 days, more backtest kinds) | Not started |
 
 That's roughly 2 of 7 roadmap items done, plus most of the maths port. Everything about strategies (items 2–7) remains.
