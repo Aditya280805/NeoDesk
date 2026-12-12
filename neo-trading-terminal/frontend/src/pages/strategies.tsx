@@ -1,3 +1,4 @@
+import PageHeader from '@/components/PageHeader'
 import { FormEvent, useState, useEffect } from 'react'
 import { useTerminal } from '@/components/Layout'
 import StrategyBuilder from '@/components/StrategyBuilder'
@@ -151,12 +152,7 @@ export default function Strategies() {
       {storedEnabled && view === 'covered_call' && <CoveredCalls />}
       {storedEnabled && view === 'builder' && user && <StrategyBuilder key={user.id} />}
       <div hidden={storedEnabled && view !== 'backtest'}>
-      <div className="page-heading">
-        <div>
-          <h1>Strategy lab<span className="accent">.</span></h1>
-          <p>Explore a moving-average strategy and deploy it live.</p>
-        </div>
-      </div>
+      <PageHeader title="Strategy lab" description="Explore a moving-average strategy and deploy it live." />
 
       {activeError && <p className="error" role="alert">{activeError}</p>}
 
@@ -291,12 +287,12 @@ export default function Strategies() {
           <h2>Execution activity</h2>
           <div className="feed-container" style={{ maxHeight: '400px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
             {riskAlerts.map((alert, i) => (
-              <div key={`risk-${i}`} className="alert-item" style={{ padding: '0.5rem', borderLeft: '4px solid #ff4444', backgroundColor: 'rgba(255, 68, 68, 0.1)' }}>
+              <div key={`risk-${i}`} className="alert-item strategy-risk-event">
                 <strong>RISK ALERT:</strong> {JSON.stringify(alert)}
               </div>
             ))}
             {signals.map((signal, i) => (
-              <div key={`sig-${i}`} className="signal-item" style={{ padding: '0.5rem', borderLeft: '4px solid #00C851', backgroundColor: 'rgba(0, 200, 81, 0.1)' }}>
+              <div key={`sig-${i}`} className="signal-item strategy-signal-event">
                 <strong>SIGNAL:</strong> {JSON.stringify(signal)}
               </div>
             ))}
