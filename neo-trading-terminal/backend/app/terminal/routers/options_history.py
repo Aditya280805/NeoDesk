@@ -3,6 +3,7 @@ import base64
 import json
 from uuid import UUID
 from fastapi import APIRouter,Request,HTTPException,Query
+from pydantic import BaseModel,ConfigDict,Field
 from starlette.concurrency import run_in_threadpool
 from .options_agent import get_user_id
 from ..options_history import parse_history, HistoryValidationError
@@ -69,14 +70,38 @@ def get_backtest(request:Request,backtest_id:UUID):
 def cancel_backtest(request:Request,backtest_id:UUID):
     return found(execute(request.app.state.options_backtest_service.cancel,get_user_id(request),backtest_id))
 
+def _draft_sources(request,draft):
+    archive=getattr(request.app.state,'nse_archive',None)
+    if draft.source=='nse_archive' and archive is None:raise HTTPException(503,'The NSE archive is not configured on this server.')
+    if draft.source=='import' and draft.dataset_id is None:raise HTTPException(422,'Choose a dataset for this draft.')
+    return request.app.state.options_backtest_service,archive
+
 @history_router.post('/strategy-drafts/resolve')
 async def resolve_strategy_draft(request:Request):
     """Re-resolve edited draft rules into a dry-run schedule. Read-only; never starts a job."""
-    from ..strategy_drafts import StrategyDraft, draft_summary, resolve_draft
+    from ..strategy_drafts import StrategyDraft, draft_summary, resolve_any
     owner=get_user_id(request);draft=await bounded_json(request,StrategyDraft,16384)
-    if draft.dataset_id is None:raise HTTPException(422,'Choose a dataset for this draft.')
+    service,archive=_draft_sources(request,draft)
     def resolve():
-        dataset=found(request.app.state.options_backtest_service.history.load(owner,draft.dataset_id))
-        resolution=resolve_draft(dataset,draft,dataset_id=draft.dataset_id)
-        return dict(read_only=True,draft=draft.model_dump(mode='json'),resolution=resolution,answer=draft_summary(draft,resolution))
+        resolution,_=resolve_any(draft,owner=owner,history=service.history,archive=archive)
+        effective=resolution.pop('effective_draft',None) or draft.model_dump(mode='json')
+        return dict(read_only=True,draft=effective,resolution=resolution,answer=draft_summary(draft,resolution))
     return await run_in_threadpool(execute,resolve)
+
+class DraftRunBody(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    draft:dict
+    schedule_hash:str=Field(min_length=64,max_length=64)
+
+@history_router.post('/strategy-drafts/run')
+async def run_strategy_draft(request:Request):
+    """Start the reviewed schedule. The server re-resolves it and refuses if it no longer matches."""
+    from ..strategy_drafts import StrategyDraft, run_draft
+    owner=get_user_id(request);body=await bounded_json(request,DraftRunBody,32768)
+    try:draft=StrategyDraft.model_validate(body.draft)
+    except Exception:raise HTTPException(422,'Strategy draft is invalid.') from None
+    service,archive=_draft_sources(request,draft)
+    def start():
+        try:return run_draft(draft,body.schedule_hash,owner=owner,history=service.history,archive=archive,backtests=service)
+        except RuntimeError:raise HTTPException(409,'The data behind this draft changed. Update the preview and review it again.') from None
+    return await run_in_threadpool(execute,start)

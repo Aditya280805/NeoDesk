@@ -52,10 +52,11 @@ export default function StrategyDraftCard({ draft: initialDraft, resolution: ini
   }
 
   async function run() {
-    if (!resolution.request) return
+    if (!resolution.request || !resolution.schedule_hash) return
     setBusy(true); setError('')
     try {
-      const started = await api<Job>('/options-platform/backtests', 'POST', resolution.request)
+      // The server re-resolves the draft and refuses (409) if it no longer matches what was reviewed.
+      const started = await api<Job>('/options-platform/strategy-drafts/run', 'POST', { draft, schedule_hash: resolution.schedule_hash })
       if (mounted.current) setJob(started)
     } catch (e) { if (mounted.current) setError(failure(e)) } finally { if (mounted.current) setBusy(false) }
   }
@@ -73,7 +74,7 @@ export default function StrategyDraftCard({ draft: initialDraft, resolution: ini
       <header>
         <FlaskConical size={15} />
         <b>{collar ? 'Collar' : 'Covered call'} · {draft.underlying_id}</b>
-        <small>Draft · dry-run checked · nothing has run</small>
+        <small>{draft.source === 'nse_archive' ? 'NSE daily archive · low confidence · ' : ''}Draft · nothing has run</small>
       </header>
 
       {editing ? (

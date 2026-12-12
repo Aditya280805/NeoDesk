@@ -366,7 +366,8 @@ class OptionsAgent:
     async def strategy_draft(self, user_id, message):
         """Draft rules -> resolved, dry-run backtest schedule. Read-only; never starts a job."""
         from app.terminal.strategy_draft_agent import draft_from_message
-        return await draft_from_message(self.config, getattr(self, 'strategy_history', None), user_id, message)
+        return await draft_from_message(self.config, getattr(self, 'strategy_history', None), user_id, message,
+                                        archive=getattr(self, 'strategy_archive', None))
 
     async def portfolio_chat(self, user_id, body, *, harness=None, parent_run_id=None):
         return await self._run_specialist(user_id, body, specialist_scope('portfolio', None), None, harness=harness, parent_run_id=parent_run_id)

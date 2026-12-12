@@ -15,7 +15,7 @@ const lib = load('src/lib/strategyDraft.ts')
 const ask = (() => { const m = { exports: {} }; vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/askAi.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, { module: m, exports: m.exports, URLSearchParams }); return m.exports })()
 
 const draft = {
-  version: 'strategy-draft.1', kind: 'covered_call', underlying_id: 'STK', dataset_id: 'd1', call_otm_percent: '2', put_otm_percent: null,
+  version: 'strategy-draft.1', kind: 'covered_call', underlying_id: 'STK', source: 'import', dataset_id: 'd1', call_otm_percent: '2', put_otm_percent: null,
   min_days_to_expiry: 7, start_date: null, end_date: null, lots: 1, initial_capital_inr: null, opening_fee_inr: '0', expiry_fee_inr: '0',
   slippage_per_unit: '0', cost_source: 'not provided; zero fees and slippage assumed', quote_max_age_seconds: null, fill_policy: 'depth_required',
 }

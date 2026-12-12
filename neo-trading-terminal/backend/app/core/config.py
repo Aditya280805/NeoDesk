@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     # Annual continuously compounded rate as a percent (for example the 91-day T-bill
     # yield). Live Greeks/IV stay unavailable until it is set; it is shown as a
     # declared assumption in every evidence record that uses it.
+    # Read-only DSN for the local NSE daily archive (nse_daily_history), e.g. postgresql://neodesk_reader:...@127.0.0.1:5433/neodesk
+    nse_archive_dsn: str | None = None
     options_risk_free_rate_percent: float | None = Field(default=None, ge=0, le=25)
     options_risk_free_rate_source: str = Field(default='operator-configured', min_length=1, max_length=120)
     analytics_tools_enabled: bool = False

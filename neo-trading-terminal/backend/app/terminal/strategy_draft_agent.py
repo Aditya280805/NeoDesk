@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .agent_registry import get_agent, register_agent
 from .options_model import BoundedOllamaChat, build_model, close_agent_model, options_run
-from .strategy_drafts import StrategyDraft, draft_catalogue, draft_summary, resolve_draft
+from .strategy_drafts import StrategyDraft, draft_catalogue, draft_summary, resolve_any
 
 
 class DraftIntent(BaseModel):
@@ -61,7 +61,7 @@ async def extract_intent(config, message, underlyings, *, today, timeout=25.0):
     agent = get_agent('strategy_drafter')(config)
     token = options_run.set(True)
     try:
-        prompt = json.dumps({'today': today.isoformat(), 'available_underlyings': underlyings[:200], 'question': message}, allow_nan=False)
+        prompt = json.dumps({'today': today.isoformat(), 'available_underlyings': underlyings[:400], 'question': message}, allow_nan=False)
         async with asyncio.timeout(timeout):
             result = await agent.arun(prompt)
         if getattr(result, 'status', None) is not None and result.status.value != 'COMPLETED':
@@ -165,16 +165,26 @@ def _clarify(text, catalogue=None):
             'draft': None, 'resolution': None, 'catalogue': catalogue or []}
 
 
-async def draft_from_message(config, history, owner, message, *, today=None):
+async def draft_from_message(config, history, owner, message, *, today=None, archive=None):
     """Chat entry point: message -> rules -> resolved, dry-run schedule. Never starts a job."""
     from datetime import UTC, datetime
     today = today or datetime.now(UTC).date()
     if history is None:
         raise HTTPException(503, 'Strategy drafting is unavailable on this server.')
     catalogue = await asyncio.to_thread(draft_catalogue, history, owner)
-    if not catalogue:
-        return _clarify('You have no validated historical dataset yet. Import one in the Options workspace (Historical import), then ask again, for example: "Backtest 2% OTM covered calls on RELIANCE".')
-    offered = sorted({u['underlying_id'] for item in catalogue for u in item['underlyings']})
+    archive_symbols = []
+    if archive is not None:
+        try:
+            archive_symbols = await asyncio.to_thread(archive.symbols)
+        except Exception:
+            archive_symbols = []  # archive offline: imported datasets still work
+        if archive_symbols:
+            catalogue.append({'dataset_id': None, 'source': 'nse_archive', 'dataset_status': 'nse_daily_archive',
+                              'underlying_count': len(archive_symbols), 'underlyings': []})
+    imported = sorted({u['underlying_id'] for item in catalogue for u in item['underlyings']})
+    offered = sorted(set(imported) | set(archive_symbols))
+    if not offered:
+        return _clarify('You have no historical data to backtest yet. Import a dataset in the Options workspace (Historical import), or connect the NSE daily archive, then ask again.')
     try:
         intent = await extract_intent(config, message, offered, today=today)
     except TimeoutError:
@@ -184,22 +194,28 @@ async def draft_from_message(config, history, owner, message, *, today=None):
     if intent.clarification and not intent.underlying_id:
         return _clarify(intent.clarification[:500], catalogue)
     if intent.kind not in ('covered_call', 'collar'):
-        return _clarify('Strategy drafts currently support covered calls and collars on your imported history. Other structures need new backtest engines first.', catalogue)
-    if intent.underlying_id not in offered:
+        return _clarify('Strategy drafts currently support covered calls and collars. Other structures need new backtest engines first.', catalogue)
+    symbol = intent.underlying_id.strip().upper() if intent.underlying_id.strip().upper() in offered else intent.underlying_id
+    if symbol not in offered:
         listed = ', '.join(f'`{u}`' for u in offered[:20])
-        return _clarify(f'Which underlying? Your datasets contain: {listed}.', catalogue)
-    dataset = next(item for item in catalogue if any(u['underlying_id'] == intent.underlying_id for u in item['underlyings']))
+        more = f' and {len(offered) - 20} more' if len(offered) > 20 else ''
+        return _clarify(f'Which underlying? Your data covers: {listed}{more}.', catalogue)
+    intent = intent.model_copy(update={'underlying_id': symbol})
+    # Prefer a dataset the user imported (it may have real bid/ask); otherwise use the NSE archive.
+    dataset = next((item for item in catalogue if any(u['underlying_id'] == symbol for u in item['underlyings'])), None)
     try:
-        draft, dropped = intent_to_draft(intent, dataset['dataset_id'], message)
+        draft, dropped = intent_to_draft(intent, dataset['dataset_id'] if dataset else None, message)
+        if dataset is None:
+            draft = StrategyDraft.model_validate({**draft.model_dump(), 'source': 'nse_archive', 'dataset_id': None})
     except (ValidationError, ValueError) as error:
-        return _clarify(f'That draft is not valid yet: {str(error).splitlines()[0][:200]}', catalogue)
-    raw = await asyncio.to_thread(history.load, owner, dataset['dataset_id'])
-    resolution = await asyncio.to_thread(resolve_draft, raw, draft, dataset_id=dataset['dataset_id'])
+        detail = error.errors()[0]['msg'] if isinstance(error, ValidationError) else str(error)
+        return _clarify(f'That draft is not valid yet: {detail.removeprefix("Value error, ")[:200]}', catalogue)
+    resolution, _ = await asyncio.to_thread(resolve_any, draft, owner=owner, history=history, archive=archive)
     if dropped:
         names = {'call_otm_percent': 'call OTM %', 'put_otm_percent': 'put OTM %', 'opening_fee_inr': 'entry fee', 'expiry_fee_inr': 'expiry fee',
                  'slippage_per_unit': 'slippage', 'initial_capital_inr': 'capital', 'min_days_to_expiry': 'days before expiry', 'lots': 'lots',
                  'start_date': 'start date', 'end_date': 'end date'}
         resolution['assumptions'].insert(0, 'Ignored values you did not write (' + ', '.join(names[k] for k in dropped) + '); defaults were used instead.')
     return {'scope': 'strategy_draft', 'agent_id': 'strategy_drafter', 'read_only': True,
-            'answer': draft_summary(draft, resolution), 'draft': draft.model_dump(mode='json'),
+            'answer': draft_summary(draft, resolution), 'draft': resolution.pop('effective_draft', None) or draft.model_dump(mode='json'),
             'resolution': resolution, 'catalogue': catalogue}

@@ -3,7 +3,7 @@
 
 export type DraftKind = 'covered_call' | 'collar'
 export type StrategyDraft = {
-  version: 'strategy-draft.1'; kind: DraftKind; underlying_id: string; dataset_id: string | null
+  version: 'strategy-draft.1'; kind: DraftKind; underlying_id: string; source: 'import' | 'nse_archive'; dataset_id: string | null
   call_otm_percent: string; put_otm_percent: string | null; min_days_to_expiry: number
   start_date: string | null; end_date: string | null; lots: number; initial_capital_inr: string | null
   opening_fee_inr: string; expiry_fee_inr: string; slippage_per_unit: string; cost_source: string
@@ -16,7 +16,7 @@ export type DraftEntry = {
 export type DraftIssue = { code: string; detail: string }
 export type DraftResolution = {
   request: Record<string, unknown> | null; entries: DraftEntry[]; skipped: { expiry: string; reason: string }[]
-  issues: DraftIssue[]; assumptions: string[]
+  issues: DraftIssue[]; assumptions: string[]; schedule_hash?: string | null
 }
 export type DraftReply = { scope: 'strategy_draft'; agent_id: string; answer: string; draft: StrategyDraft | null; resolution: DraftResolution | null }
 
@@ -41,6 +41,7 @@ export const SKIP_REASONS: Record<string, string> = {
   verified_settlement_missing: 'no verified expiry settlement',
   no_simultaneous_fill_quote_after_decision: 'no later quote to fill at',
   entry_limit_reached: 'more than 100 cycles',
+  expiry_after_data_end: 'expires after the last day of data',
 }
 
 export type DraftFields = Record<'call_otm_percent' | 'put_otm_percent' | 'min_days_to_expiry' | 'lots' | 'start_date' | 'end_date'

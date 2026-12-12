@@ -108,7 +108,7 @@ def test_collar_put_is_nearest_below_target_and_never_above_the_call():
     assert [e['put_strike'] for e in resolved['entries']] == ['95', '98', '98']
 
 
-@pytest.mark.parametrize('kwargs, reason', [({'late_cycle': 1}, 'too_close_to_expiry'), ({'skip_settlement': 2}, 'verified_settlement_missing')])
+@pytest.mark.parametrize('kwargs, reason', [({'late_cycle': 1}, 'too_close_to_expiry'), ({'skip_settlement': 2}, 'expiry_after_data_end')])
 def test_cycles_that_cannot_be_traded_are_skipped_with_a_reason(kwargs, reason):
     resolved = resolve_draft(make_dataset(**kwargs), dict(kind='covered_call', underlying_id='STK'), dataset_id=DATASET)
     assert reason in {s['reason'] for s in resolved['skipped']}
@@ -177,7 +177,7 @@ def test_chat_draft_without_datasets_explains_how_to_start(monkeypatch):
     history = Mock()
     history.list.return_value = []
     result = asyncio.run(agent.draft_from_message(None, history, 7, 'Backtest covered calls'))
-    assert 'no validated historical dataset' in result['answer']
+    assert 'no historical data to backtest' in result['answer']
     extract.assert_not_awaited()
 
 
@@ -269,3 +269,105 @@ def test_invented_dates_are_dropped_and_lots_capital_come_from_the_users_words()
     assert relative.start_date == date(2023, 12, 12)
     explicit, _ = intent_to_draft(DraftIntent(kind='covered_call', underlying_id='X', start_date='2023-01-01'), DATASET, 'covered calls on X from 2023')
     assert explicit.start_date == date(2023, 1, 1)
+
+
+def archive_rows():
+    """Daily closes for one stock and its calls over two monthly expiries, as the NSE archive stores them."""
+    d = date.fromisoformat
+    days = [d('2026-01-01'), d('2026-01-02'), d('2026-01-05'), d('2026-01-29'), d('2026-02-02'), d('2026-02-03'), d('2026-02-26')]
+    spot = {days[0]: 100, days[1]: 101, days[2]: 102, days[3]: 104, days[4]: 104, days[5]: 105, days[6]: 103}
+    stocks = [(day, Decimal(spot[day])) for day in days]
+    calls = []
+    for expiry, trade_days in ((d('2026-01-29'), days[:4]), (d('2026-02-26'), days[4:])):
+        for strike in (95, 100, 102, 105, 110):
+            for day in trade_days:
+                calls.append((day, expiry, Decimal(strike), Decimal(max(spot[day] - strike, 0) + 2), 10))
+    return stocks, calls, {d('2026-01-29'): Decimal(104), d('2026-02-26'): Decimal(103)}
+
+
+class FakeArchive:
+    def __init__(self, adjustments=(), lot_day=None):
+        self.adjustments, self.lot_day = list(adjustments), lot_day
+    def symbols(self):
+        return ['STK']
+    def adjustment_days(self, symbol):
+        return self.adjustments
+    def first_lot_day(self, symbol):
+        return self.lot_day
+    def dataset(self, symbol, start=None, end=None):
+        from app.terminal.nse_archive_history import build_dataset
+        if symbol != 'STK':
+            return None
+        stocks, calls, settle = archive_rows()
+        keep = lambda day: (start is None or day >= start) and (end is None or day <= end)
+        return build_dataset(symbol, [s for s in stocks if keep(s[0])], [c for c in calls if keep(c[0])], settle)
+
+
+def test_archive_dataset_runs_a_low_confidence_covered_call():
+    from app.terminal.strategy_drafts import resolve_any
+    resolution, dataset = resolve_any(dict(kind='covered_call', underlying_id='STK', source='nse_archive', call_otm_percent='2'),
+                                      owner=7, history=None, archive=FakeArchive())
+    assert resolution['issues'] == [] and [e['call_strike'] for e in resolution['entries']] == ['102', '105']
+    assert resolution['request']['fill_policy'] == 'assume_unlimited_depth' and resolution['schedule_hash']
+    assert resolution['assumptions'][0].startswith('NSE daily archive')
+    report = run_backtest(dataset, BacktestRequest.model_validate(resolution['request']))
+    assert report['confidence'] == 'low' and [t['status'] for t in report['trades']] == ['filled', 'filled']
+
+
+def test_archive_defaults_start_after_a_split_and_rejects_collars():
+    from app.terminal.strategy_drafts import resolve_any
+    resolution, _ = resolve_any(dict(kind='covered_call', underlying_id='STK', source='nse_archive'), owner=7, history=None,
+                                archive=FakeArchive(adjustments=[date(2026, 2, 2)], lot_day=date(2026, 1, 1)))
+    assert resolution['effective_draft']['start_date'] == '2026-02-02'
+    assert [e['expiry'] for e in resolution['entries']] == ['2026-02-26']
+    assert any('after the last split/bonus' in note for note in resolution['assumptions'])
+    explicit, _ = resolve_any(dict(kind='covered_call', underlying_id='STK', source='nse_archive', start_date='2026-01-01'), owner=7,
+                              history=None, archive=FakeArchive(adjustments=[date(2026, 2, 2)]))
+    assert any(note.startswith('Warning: a split/bonus on 2026-02-02') for note in explicit['assumptions'])
+    with pytest.raises(ValidationError):
+        StrategyDraft(kind='collar', underlying_id='STK', source='nse_archive', put_otm_percent=Decimal('5'))
+
+
+def test_chat_falls_back_to_the_archive_when_nothing_is_imported(monkeypatch):
+    from app.terminal import strategy_draft_agent as agent
+    extract = AsyncMock(return_value=agent.DraftIntent(kind='covered_call', underlying_id='stk', call_otm_percent=2))
+    monkeypatch.setattr(agent, 'extract_intent', extract)
+    history = Mock(); history.list.return_value = []
+    result = asyncio.run(agent.draft_from_message(None, history, 7, 'Backtest 2% OTM covered calls on STK', archive=FakeArchive()))
+    assert extract.await_args.args[2] == ['STK']
+    assert result['draft']['source'] == 'nse_archive' and result['draft']['underlying_id'] == 'STK'
+    assert len(result['resolution']['entries']) == 2
+
+
+def test_run_endpoint_rechecks_the_schedule_and_saves_a_trimmed_snapshot(tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.terminal.options_platform_store import OptionsPlatformStore
+    from app.terminal.routers.options_platform import options_platform_router
+    from app.terminal.options_backtest_jobs import BacktestService
+    from test_options_platform_api import DB
+    app = FastAPI(); app.include_router(options_platform_router)
+    service = BacktestService(OptionsPlatformStore(DB(tmp_path / 'run.db')))
+    app.state.options_backtest_service = service
+    app.state.nse_archive = FakeArchive()
+    @app.middleware('http')
+    async def owner(req, call_next):
+        if req.headers.get('Owner'):
+            req.state.user = {'id': int(req.headers['Owner'])}
+        return await call_next(req)
+    client = TestClient(app)
+    draft = dict(kind='covered_call', underlying_id='STK', source='nse_archive', call_otm_percent='2')
+    preview = client.post('/api/options-platform/strategy-drafts/resolve', json=draft, headers={'Owner': '7'}).json()
+    stale = client.post('/api/options-platform/strategy-drafts/run', json={'draft': draft, 'schedule_hash': '0' * 64}, headers={'Owner': '7'})
+    assert stale.status_code == 409
+    started = client.post('/api/options-platform/strategy-drafts/run', json={'draft': preview['draft'], 'schedule_hash': preview['resolution']['schedule_hash']}, headers={'Owner': '7'})
+    assert started.status_code == 200 and started.json()['status'] == 'queued'
+    saved = service.history.list(7)
+    assert len(saved) == 1 and saved[0]['declaration']['dataset_status'] == 'nse_daily_archive'
+    snapshot = service.history.load(7, saved[0]['id'])
+    assert {r['contract_id'] for r in snapshot['rows']} == {'STK', 'STK:2026-01-29:C102', 'STK:2026-02-26:C105'}
+    while service.get(7, started.json()['id'])['status'] not in ('completed', 'failed'):
+        service.tick_sync()
+    assert service.get(7, started.json()['id'])['status'] == 'completed'
+    del app.state.nse_archive
+    assert client.post('/api/options-platform/strategy-drafts/resolve', json=draft, headers={'Owner': '7'}).status_code == 503

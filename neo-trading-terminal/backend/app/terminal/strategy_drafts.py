@@ -37,6 +37,7 @@ class StrategyDraft(BaseModel):
     version: Literal['strategy-draft.1'] = 'strategy-draft.1'
     kind: Literal['covered_call', 'collar']
     underlying_id: str = Field(min_length=1, max_length=120)
+    source: Literal['import', 'nse_archive'] = 'import'
     dataset_id: UUID | None = None
     call_otm_percent: Percent = Decimal('2')
     put_otm_percent: Percent | None = None
@@ -58,6 +59,8 @@ class StrategyDraft(BaseModel):
             raise ValueError('A collar needs a put OTM percent')
         if self.kind == 'covered_call' and self.put_otm_percent is not None:
             raise ValueError('A covered call has no put leg')
+        if self.source == 'nse_archive' and self.kind == 'collar':
+            raise ValueError('The NSE archive has no put prices, so collars need an imported dataset')
         if self.start_date and self.end_date and self.start_date >= self.end_date:
             raise ValueError('Start date must be before end date')
         return self
@@ -195,7 +198,11 @@ def resolve_draft(dataset, draft, *, dataset_id):
         assumptions.append(f'Quote age limit {max_age}s, from the dataset\'s declared sampling interval.')
     equity_times = [q['timestamp'] for q in index.quotes.get(draft.underlying_id, []) if window_start <= q['timestamp'] <= window_end]
     entries, cursor, inclusive = [], window_start, True
+    last_data_day = _ist_date(data_end).isoformat()
     for expiry in expiries:
+        if expiry > last_data_day:
+            skipped.append({'expiry': expiry, 'reason': 'expiry_after_data_end'})
+            continue
         if len(entries) >= MAX_ENTRIES:
             skipped.append({'expiry': expiry, 'reason': 'entry_limit_reached'})
             continue
@@ -282,7 +289,7 @@ def resolve_draft(dataset, draft, *, dataset_id):
         'end': end, 'initial_capital': str(capital),
         'costs': {'version': 'historical-costs.1', 'source': draft.cost_source, 'opening_fee_inr': str(draft.opening_fee_inr),
                   'expiry_fee_inr': str(draft.expiry_fee_inr), 'slippage_per_unit': str(draft.slippage_per_unit)},
-        'fill_policy': draft.fill_policy, 'quote_max_age_seconds': max_age,
+        'fill_policy': 'assume_unlimited_depth' if draft.source == 'nse_archive' else draft.fill_policy, 'quote_max_age_seconds': max_age,
     }
     try:
         validated = BacktestRequest.model_validate(request)
@@ -312,3 +319,74 @@ def draft_summary(draft, resolved):
     lines.append('Review the schedule below, adjust the rules if needed, then press **Run backtest**. Nothing runs until you do.' if resolved['request']
                  else 'Adjust the rules below and update the preview.')
     return '\n'.join(lines)
+
+
+def schedule_hash(request):
+    """Fingerprint of a reviewed schedule, independent of where its dataset is stored."""
+    import hashlib, json
+    body = {k: v for k, v in request.items() if k != 'dataset_id'}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(',', ':'), default=str).encode()).hexdigest()
+
+
+def _with_hash(resolution):
+    resolution['schedule_hash'] = schedule_hash(resolution['request']) if resolution['request'] else None
+    return resolution
+
+
+def resolve_any(draft, *, owner, history, archive):
+    """Resolve against an imported dataset or the NSE archive. Returns (resolution, dataset)."""
+    draft = StrategyDraft.model_validate(draft)
+    if draft.source == 'nse_archive':
+        if archive is None:
+            raise LookupError('The NSE archive is not configured on this server.')
+        from uuid import NAMESPACE_URL, uuid5
+        from .nse_archive_history import ARCHIVE_LIMITATIONS
+        adjustments = archive.adjustment_days(draft.underlying_id)
+        lot_day = archive.first_lot_day(draft.underlying_id)
+        notes = []
+        if draft.start_date is None:
+            # Unadjusted prices and missing lot sizes: by default start after the last split/bonus and once lots are known.
+            starts = [d for d in (adjustments[-1] if adjustments else None, lot_day) if d]
+            if starts:
+                start = max(starts)
+                draft = StrategyDraft.model_validate({**draft.model_dump(), 'start_date': start})
+                why = ' and '.join(filter(None, ['after the last split/bonus' if adjustments and start == adjustments[-1] else None,
+                                                 'once lot sizes are recorded' if lot_day and start == lot_day else None]))
+                notes.append(f'Starts {start}, {why}. Set a start date to go further back.')
+        else:
+            inside = [d for d in adjustments if draft.start_date < d <= (draft.end_date or date.max)]
+            if inside:
+                notes.append(f'Warning: a split/bonus on {", ".join(d.isoformat() for d in inside)} is inside these dates and not adjusted for; held shares will be mis-valued.')
+        dataset = archive.dataset(draft.underlying_id, draft.start_date, draft.end_date)
+        if dataset is None:
+            return _with_hash({'request': None, 'entries': [], 'skipped': [], 'assumptions': [],
+                               'issues': [{'code': 'underlying_not_in_dataset', 'detail': f'{draft.underlying_id} has no prices in the NSE archive.'}]}), None
+        resolution = resolve_draft(dataset, draft, dataset_id=uuid5(NAMESPACE_URL, 'nse-archive:' + dataset['content_hash']))
+        if any(e['lot_size'] == 1 for e in resolution['entries']):
+            notes.append('The archive has no lot size for some cycles (before July 2024), so those trade 1 share and are not comparable.')
+        resolution['assumptions'] = [*ARCHIVE_LIMITATIONS, *notes, *resolution['assumptions']]
+        resolution['effective_draft'] = draft.model_dump(mode='json')
+        return _with_hash(resolution), dataset
+    if draft.dataset_id is None:
+        raise LookupError('Choose a dataset for this draft.')
+    dataset = history.load(owner, draft.dataset_id)
+    if dataset is None:
+        raise KeyError('Dataset not found')
+    return _with_hash(resolve_draft(dataset, draft, dataset_id=draft.dataset_id)), dataset
+
+
+def run_draft(draft, expected_hash, *, owner, history, archive, backtests):
+    """Re-resolve server-side, check it is the schedule the user reviewed, then queue the job."""
+    draft = StrategyDraft.model_validate(draft)
+    resolution, dataset = resolve_any(draft, owner=owner, history=history, archive=archive)
+    if not resolution['request']:
+        raise ValueError('draft_not_runnable')
+    if resolution['schedule_hash'] != expected_hash:
+        raise RuntimeError('schedule_changed')
+    request = dict(resolution['request'])
+    if draft.source == 'nse_archive':
+        from .nse_archive_history import trim_dataset
+        ids = {e['stock_contract_id'] for e in request['entries']} | {e['call_contract_id'] for e in request['entries']}
+        saved = history.save(owner, trim_dataset(dataset, ids))
+        request['dataset_id'] = saved['id']
+    return backtests.create(owner, request)
