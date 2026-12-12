@@ -62,6 +62,16 @@ async def create_backtest(request:Request):
 def list_backtests(request:Request,limit:int=Query(50,ge=1,le=100),offset:int=Query(0,ge=0,le=1000000)):
     return execute(request.app.state.options_backtest_service.list,get_user_id(request),limit=limit,offset=offset)
 
+@history_router.get('/backtests/compare')
+def compare_backtests(request:Request,a:UUID,b:UUID):
+    """Side-by-side figures for two of the user's finished backtests. Read-only; picks no winner."""
+    from ..backtest_compare import compare_backtests as compare
+    if a==b:raise HTTPException(422,'Choose two different backtests.')
+    service=request.app.state.options_backtest_service;owner=get_user_id(request)
+    first=found(execute(service.get,owner,a));second=found(execute(service.get,owner,b))
+    try:return compare(first,second)
+    except ValueError:raise HTTPException(409,'Both backtests must have finished.') from None
+
 @history_router.get('/backtests/{backtest_id}')
 def get_backtest(request:Request,backtest_id:UUID):
     return found(execute(request.app.state.options_backtest_service.get,get_user_id(request),backtest_id))

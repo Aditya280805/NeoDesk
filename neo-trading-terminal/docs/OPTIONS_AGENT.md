@@ -593,3 +593,17 @@ The fallback design was inspired by
 [Indian-Option-MCP](https://github.com/devag7/Indian-Option-MCP).
 See [NSE data usage and sharing](https://www.nseindia.com/static/market-data/nse-data-policy)
 for display and redistribution terms.
+
+## Compare backtests and tweak & rerun
+
+**Strategy Lab → My backtests** lists the user's backtests. Tick two finished runs and press **Compare**:
+`GET /api/options-platform/backtests/compare?a=<id>&b=<id>` (owner-scoped, read-only) returns, for each run,
+cycles, call-aways, cycles with a profit, premium collected (from the cash ledger), net result, return on capital,
+drawdown and fees, plus the rule differences and plain code-computed statements of where B differs from A.
+It never says which run is better. Warnings flag different datasets, capital, cycle counts, incomplete
+performance and daily-close (low-confidence) fills. **Explain the difference** asks the backtest explainer with
+those figures quoted.
+
+Runs started from a draft card keep their draft rules (`options_backtest_drafts`), so comparisons show
+"Call OTM % 2 vs 3", and **Tweak & rerun** offers one-setting changes (call OTM ±1%, entry 7↔14 days, put OTM +1%)
+that open as a new draft card. Nothing runs until the user presses Run.

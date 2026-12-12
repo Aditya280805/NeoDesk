@@ -27,6 +27,7 @@ class BacktestService:
             CREATE TABLE IF NOT EXISTS options_backtest_inputs(id TEXT PRIMARY KEY,owner INTEGER NOT NULL,request TEXT NOT NULL,input_hash TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS options_backtest_jobs(id TEXT PRIMARY KEY,owner INTEGER NOT NULL,payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS options_backtest_reports(id TEXT PRIMARY KEY,owner INTEGER NOT NULL,payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS options_backtest_drafts(id TEXT PRIMARY KEY,owner INTEGER NOT NULL,draft TEXT NOT NULL);
             CREATE TRIGGER IF NOT EXISTS backtest_input_no_update BEFORE UPDATE ON options_backtest_inputs BEGIN SELECT RAISE(ABORT,'immutable backtest inputs'); END;
             CREATE TRIGGER IF NOT EXISTS backtest_input_no_delete BEFORE DELETE ON options_backtest_inputs BEGIN SELECT RAISE(ABORT,'immutable backtest inputs'); END;
             CREATE TRIGGER IF NOT EXISTS backtest_report_no_update BEFORE UPDATE ON options_backtest_reports BEGIN SELECT RAISE(ABORT,'immutable backtest report'); END;
@@ -54,9 +55,18 @@ class BacktestService:
         with self.platform._db() as db:
             row=db.execute('SELECT j.payload,i.request,i.input_hash FROM options_backtest_jobs j JOIN options_backtest_inputs i ON i.id=j.id WHERE j.owner=? AND j.id=?',(owner,str(id))).fetchone()
             report=db.execute('SELECT payload FROM options_backtest_reports WHERE owner=? AND id=?',(owner,str(id))).fetchone()
+            draft=db.execute('SELECT draft FROM options_backtest_drafts WHERE owner=? AND id=?',(owner,str(id))).fetchone()
         if row is None:return None
         job=json.loads(row[0]);job.pop('state',None)
-        return dict(job,request=json.loads(row[1]),input_hash=row[2],report=json.loads(report[0]) if report else None)
+        return dict(job,request=json.loads(row[1]),input_hash=row[2],report=json.loads(report[0]) if report else None,draft=json.loads(draft[0]) if draft else None)
+
+    def attach_draft(self,owner,id,draft):
+        """Keep the reviewed draft rules beside a job so it can be compared and re-run with one change."""
+        _owner(owner)
+        with self.platform._db() as db:
+            if db.execute('SELECT 1 FROM options_backtest_jobs WHERE owner=? AND id=?',(owner,str(id))).fetchone() is None:raise KeyError('Backtest not found')
+            db.execute('INSERT OR REPLACE INTO options_backtest_drafts VALUES(?,?,?)',(str(id),owner,canonical(draft)))
+        return self.get(owner,id)
 
     def list(self,owner,*,limit=50,offset=0):
         _owner(owner)

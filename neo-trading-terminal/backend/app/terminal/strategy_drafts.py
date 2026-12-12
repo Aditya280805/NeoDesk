@@ -389,4 +389,5 @@ def run_draft(draft, expected_hash, *, owner, history, archive, backtests):
         ids = {e['stock_contract_id'] for e in request['entries']} | {e['call_contract_id'] for e in request['entries']}
         saved = history.save(owner, trim_dataset(dataset, ids))
         request['dataset_id'] = saved['id']
-    return backtests.create(owner, request)
+    job = backtests.create(owner, request)
+    return backtests.attach_draft(owner, job['id'], resolution.get('effective_draft') or draft.model_dump(mode='json'))

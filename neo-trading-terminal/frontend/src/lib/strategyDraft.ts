@@ -85,7 +85,7 @@ export function summarizeReport(report: unknown): ReportSummary {
   }
   return [
     { label: 'Net profit', value: show(report.net_profit) },
-    { label: 'Max drawdown', value: show(report.max_drawdown) },
+    { label: 'Max drawdown', value: report.max_drawdown == null ? '—' : `${Number(report.max_drawdown).toFixed(2)}%` },
     { label: 'Cash change', value: show(report.realised_cash_change) },
     { label: 'Fees', value: show(report.total_fees) },
     { label: 'Entries filled', value: `${filled} of ${trades.length}` },
