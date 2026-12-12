@@ -1,32 +1,12 @@
 import { useEffect, useState } from 'react'
-import { useTerminal } from '@/components/Layout'
 import { failure } from '@/lib/api'
 import { PlatformRequests } from '@/lib/optionsPlatform'
 import AskAiLink from '@/components/AskAiLink'
 
+import OpportunityDrawer, { type Selection } from './opportunities/OpportunityDrawer'
+import { defaults, rankingQuery, sorts, pageSize, percent, type Result, type Filters, type Sort } from '@/lib/opportunities'
+
 const path = '/strategies'
-const pageSize = 25
-const returns = [
-  ['gross_premium_yield_pct', 'Gross premium yield'],
-  ['annualized_yield_pct', 'Annualized yield'],
-  ['if_called_return_pct', 'If-called return'],
-  ['downside_cushion_pct', 'Downside cushion'],
-  ['prob_called', 'ITM probability (risk-neutral)'],
-  ['risk_adjusted_yield', 'Risk-adjusted yield'],
-] as const
-type Sort = typeof returns[number][0]
-type Candidate = {
-  id: string; underlying: string; expiry: string; flags: string[]
-  metrics: Record<string, string | number | null>
-}
-type Ranking = {
-  id: string; input_cutoff: string; total: number
-  coverage: Record<string, number | object | null>
-  exclusion_counts: Record<string, number>
-  opportunities: Candidate[]
-}
-type Filters = { underlying: string; expiry: string; sort: Sort; flagged: boolean }
-type Definition = { strategy_key: string; display_name: string }
 type Position = {
   reference: string; underlying: string; contract: string; expiry: string
   lot_size: number | null; short_lots: string | null; short_units: string
@@ -50,146 +30,133 @@ function time(value: string | number | null | undefined) {
     timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'medium',
   }).format(stamp) + ' IST' : '—'
 }
-function percent(value: string | number | null | undefined) {
-  return value == null ? '—' : `${Number(value).toFixed(2)}%`
-}
-function ageAtRun(value: string | number | null | undefined, cutoff: string) {
-  const seconds = typeof value === 'string' ? (Date.parse(cutoff) - Date.parse(value)) / 1000 : NaN
-  return Number.isFinite(seconds) && seconds >= 0 ? `${Math.floor(seconds)}s` : '—'
-}
 const text = (value: string | number | null | undefined) => value ?? '—'
 const label = (value: string) => value.replaceAll('_', ' ')
 
-export default function CoveredCalls() {
-  const { user } = useTerminal()
-  return user ? <StrategyBrowser key={user.id} /> : <p>Sign in to view covered calls.</p>
-}
-
-function StrategyBrowser() {
-  const [definitions, setDefinitions] = useState<Definition[]>([])
-  const [key, setKey] = useState('covered_call')
-  const [error, setError] = useState('')
-  useEffect(() => {
-    let active = true
-    const requests = new PlatformRequests()
-    requests.request(path).then(data => { if (active) setDefinitions(data as Definition[]) },
-      cause => { if (active) setError(failure(cause)) })
-    return () => { active = false; requests.invalidate() }
-  }, [])
-  if (error) return <p role="alert">{error}</p>
-  if (!definitions.length) return <p role="status">Waiting for available strategies.</p>
-  const selected = definitions.find(definition => definition.strategy_key === key) ?? definitions[0]
-  return <section className="panel padded">
-    {definitions.length > 1 && <label>Strategy <select value={selected.strategy_key} onChange={e => setKey(e.target.value)}>
-      {definitions.map(item => <option key={item.strategy_key} value={item.strategy_key}>{item.display_name}</option>)}
-    </select></label>}
-    <StrategyView key={selected.strategy_key} definition={selected} />
-  </section>
-}
-
-function StrategyView({ definition }: { definition: Definition }) {
-  const [tab, setTab] = useState<'yields' | 'positions'>('yields')
-  return <>
-    <h2>{definition.display_name}</h2>
-    <nav aria-label="Strategy views" className="toolbar">
-      <button type="button" aria-pressed={tab === 'yields'} onClick={() => setTab('yields')}>Yields</button>
-      {definition.strategy_key === 'covered_call' && <button type="button" aria-pressed={tab === 'positions'} onClick={() => setTab('positions')}>Positions</button>}
-    </nav>
-    <div hidden={tab !== 'yields'}><Yields strategy={definition.strategy_key} visible={tab === 'yields'} /></div>
-    {tab === 'positions' && <PositionView strategy={definition.strategy_key} />}
-  </>
-}
-
-function Yields({ strategy, visible }: { strategy: string; visible: boolean }) {
-  const [filters, setFilters] = useState<Filters>({ underlying: '', expiry: '', sort: 'annualized_yield_pct', flagged: false })
+export default function CoveredCalls({ owned }: { owned: boolean }) {
+  const [filters, setFilters] = useState(defaults)
+  const [selected, setSelected] = useState<Selection>()
   const [page, setPage] = useState({ offset: 0, run: '', refresh: 0 })
-  const [data, setData] = useState<{ query: string; run: Ranking | null; state: string }>()
+  const [data, setData] = useState<Result & { query: string }>()
   const [error, setError] = useState<{ query: string; message: string }>()
-  const query = new URLSearchParams({ limit: String(pageSize), offset: String(page.offset), sort_by: filters.sort,
-    include_flagged: String(filters.flagged) })
-  if (page.run) query.set('run_id', page.run)
-  if (filters.underlying.trim()) query.set('underlying', filters.underlying.trim())
-  if (filters.expiry) query.set('expiry', filters.expiry)
-  const queryString = query.toString()
+  const queryString = rankingQuery(filters, owned, page.offset, page.run)
   const requestKey = `${queryString}:${page.refresh}`
   const run = data?.query === requestKey ? data.run : undefined
   useEffect(() => {
-    if (!visible) return
     let current = true
     const requests = new PlatformRequests()
     let pending = false
     const load = () => {
       if (pending) return
       pending = true
-      requests.request(`${path}/${strategy}/yields?${queryString}`).then(result => {
+      requests.request(`${path}/covered_call/yields?${queryString}`).then(result => {
         if (current) {
-          const saved = result as { run: Ranking | null; ranking_state: string }
-          setData({ query: requestKey, run: saved.run, state: saved.ranking_state })
+          setData({ ...result as Result, query: requestKey })
           setError(undefined)
         }
       }, cause => { if (current) setError({ query: requestKey, message: failure(cause) }) })
         .finally(() => { pending = false })
     }
-    load()
-    const poll = page.run ? undefined : setInterval(() => {
+    const timer = setTimeout(load, 250)
+    const poll = page.run || owned ? undefined : setInterval(() => {
       if (document.visibilityState === 'visible') load()
     }, 15_000)
-    return () => { current = false; clearInterval(poll); requests.invalidate() }
-  }, [page.run, queryString, requestKey, strategy, visible])
+    return () => { current = false; clearTimeout(timer); clearInterval(poll); requests.invalidate() }
+  }, [page.run, queryString, requestKey, owned])
 
   function filter(values: Partial<Filters>) {
     setFilters(previous => ({ ...previous, ...values }))
     setPage(previous => ({ ...previous, offset: 0, run: run?.id ?? previous.run }))
   }
-
-  const failureMessage = error?.query === requestKey ? error.message : null
-  return <>
-    <div className="toolbar">
-      <label>Stock <input value={filters.underlying} onChange={e => filter({ underlying: e.target.value })} /></label>
-      <label>Expiry <input type="date" value={filters.expiry} onChange={e => filter({ expiry: e.target.value })} /></label>
+  const state = data?.query === requestKey ? data.ranking_state : ''
+  const failed = error?.query === requestKey
+  const universe = run?.coverage.universe
+  const extra = !['annualized_yield_pct', 'downside_cushion_pct', 'prob_called'].includes(filters.sort)
+  return <section className="panel finder-panel">
+    <div className="finder-controls">
+      <h2>Covered calls</h2>
       <label>Rank by <select value={filters.sort} onChange={e => filter({ sort: e.target.value as Sort })}>
-        {returns.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+        {Object.entries(sorts).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
       </select></label>
-      <label><input type="checkbox" checked={filters.flagged} onChange={e => filter({ flagged: e.target.checked })} /> Show blocked</label>
-      {page.run && <button type="button" onClick={() => setPage(previous => ({ offset: 0, run: '', refresh: previous.refresh + 1 }))}>Show latest ranking</button>}
+      <button onClick={() => setPage({ offset: 0, run: '', refresh: page.refresh + 1 })}>
+        {page.run ? 'Show latest ranking' : 'Refresh'}</button>
     </div>
-    {failureMessage && <p role="alert">{failureMessage}</p>}
-    {!failureMessage && run === undefined && <p role="status">Loading rankings…</p>}
-    {run === null && <p>No completed ranking is available yet.</p>}
-    {run && <>
-      <p>{label(data?.state ?? 'unavailable')} · Run as of {time(run.input_cutoff)} · {String(run.coverage.ranked ?? 0)} ranked · {String(run.coverage.flagged ?? 0)} flagged
-        {' · '}{run.coverage.mwpl_evidence ? 'NSE ban report verified for this run' : 'NSE ban status unavailable'}</p>
-      <p className="fine-print">Minimum 7 days to expiry. Banned or unknown MWPL status blocks a call. Wide spreads and unverified bid size are warnings.</p>
-      {Object.keys(run.exclusion_counts).length > 0 && <details><summary>Exclusion reasons</summary><ul>
-        {Object.entries(run.exclusion_counts).map(([reason, count]) => <li key={reason}>{label(reason)} · {count}</li>)}
-      </ul></details>}
-      {run.opportunities.length === 0 ? <p>No calls match these filters.</p> : <div className="table-scroll"><table>
-        <thead><tr><th>Stock</th><th>Expiry</th><th>Days</th><th>Strike</th><th>Lot</th><th>Spot</th><th>Bid</th><th>Ask</th>
-          {returns.map(([key, name]) => <th key={key}>{name}</th>)}<th>Call quote time</th><th>Age at run</th><th>F&amp;O ban</th><th>Flags</th><th>Analysis</th></tr></thead>
-        <tbody>{run.opportunities.map(row => <tr key={row.id}>
-          <th scope="row">{row.underlying}</th><td>{row.expiry}</td><td>{text(row.metrics.days_remaining)}</td>
-          <td>{text(row.metrics.strike)}</td><td>{text(row.metrics.lot_size)}</td><td>{text(row.metrics.stock_price)}</td>
-          <td>{text(row.metrics.call_bid)}</td><td>{text(row.metrics.call_ask)}</td>
-          {returns.map(([key]) => <td key={key}>{percent(key === 'prob_called' && row.metrics[key] != null ? Number(row.metrics[key]) * 100 : row.metrics[key])}</td>)}
-          <td>{time(row.metrics.call_quote_at)}</td><td>{ageAtRun(row.metrics.call_quote_at, run.input_cutoff)}</td>
-          <td>{text(row.metrics.ban_status)}</td><td>{row.flags.length ? row.flags.map(flag => <span key={flag} className="badge">{label(flag)}</span>) : '—'}</td>
-          <td><div className="table-actions">
-            {strategy === 'covered_call' && <a target="_blank" rel="noopener" href={`/options-platform/?run=${run.id}&opportunity=${row.id}`}>Analyze <span className="sr-only">(new tab)</span></a>}
-            {strategy === 'covered_call' && <AskAiLink description={`Ask AI about the ${row.underlying} ${text(row.metrics.strike)} covered call`} ask={{ scope: 'ranking',
-              question: `In the saved covered-call ranking, explain the ${row.underlying} ${text(row.metrics.strike)} call expiring ${row.expiry}: why does it rank where it does, and what do its flags and quote age mean?` }} />}
-          </div></td>
-        </tr>)}</tbody>
-      </table></div>}
+    <div className="finder-filters">
+      <label>Stock<input placeholder="All stocks" value={filters.stock} onChange={e => filter({ stock: e.target.value })} /></label>
+      <label>Expiry window<select value={filters.days} onChange={e => filter({ days: e.target.value })}>
+        <option value="">7+ days</option>
+        {[7, 14, 30, 45, 60].map(n => <option key={n} value={n}>{n === 7 ? '7 days' : '7–' + n + ' days'}</option>)}
+      </select></label>
+      <label>Exact expiry<input type="date" value={filters.expiry} onChange={e => filter({ expiry: e.target.value })} /></label>
+      <label>Min cushion %<input type="number" min="0" max="100" step="any" placeholder="Any"
+        value={filters.cushion} onChange={e => filter({ cushion: e.target.value })} /></label>
+      <label>Max called %<input type="number" min="0" max="100" step="any" placeholder="Any"
+        value={filters.probability} onChange={e => filter({ probability: e.target.value })} /></label>
+      <label><input type="checkbox" checked={filters.liquid} onChange={e => filter({ liquid: e.target.checked })} /> Liquid only (≥50)</label>
+      <label><input type="checkbox" checked={filters.blocked} onChange={e => filter({ blocked: e.target.checked })} /> Show blocked</label>
+      <button className="text-link" onClick={() => filter(defaults)}>Reset</button>
+    </div>
+    {failed && <p role="alert">{error.message}{run && ' · Showing the last successful response.'}</p>}
+    {!failed && run === undefined && <p role="status">Loading covered calls…</p>}
+    {run === null && <p>No ranking yet. The collector runs during market hours.</p>}
+    {run && data && <>
+      <div className="finder-status" role="status">
+        <strong>{failed ? 'Refresh failed' : state === 'market_closed' ? 'Market closed · last saved prices' : state === 'stale' ? 'Stale quotes' : label(state)}</strong>
+        <span>As of {time(run.input_cutoff)}</span>
+        <span>{run.total} {run.total === 1 ? 'match' : 'matches'}</span>
+      </div>
+      {!run.opportunities.length ? <p>{run.filter_exclusions?.coverage_unknown
+        ? 'Share coverage is unavailable. Check your broker connection and refresh.'
+        : 'No calls match these filters.'}</p> : <div className="table-scroll">
+        <table><thead><tr><th>Stock</th><th>Strike ₹</th><th>Expiry</th><th>Days</th>
+          {owned && <><th>Held</th><th>Free</th><th>Lots coverable</th></>}
+          <th>Yield/yr {filters.sort === 'annualized_yield_pct' && '↓'}</th><th>Cushion</th>
+          <th title="Risk-neutral probability of finishing in the money">Called chance</th><th>IV</th><th>Liquidity</th>
+          {extra && <th>{sorts[filters.sort]}</th>}<th>Flags</th><th>Actions</th>
+        </tr></thead>
+        <tbody>{run.opportunities.map(row => {
+          const m = row.metrics
+          const open = (action: Selection['action']) => setSelected({ row, run, definitions: data.metric_definitions, action })
+          return <tr key={row.id} onClick={() => open('details')}>
+            <th scope="row"><button className="text-link" aria-haspopup="dialog">{row.underlying}</button></th>
+            <td>{m.strike}</td><td>{row.expiry}</td><td>{m.days_remaining}</td>
+            {owned && <><td>{row.held_shares}</td><td>{row.free_shares}</td><td>{row.lots_coverable}</td></>}
+            <td><b>{percent(m.annualized_yield_pct)}</b></td><td>{percent(m.downside_cushion_pct)}</td>
+            <td>{percent(m.prob_called, true)}</td><td>{percent(m.iv, true)}</td>
+            <td>{m.liquidity_score == null ? '—' : Number(m.liquidity_score).toFixed(1)}</td>
+            {extra && <td>{percent(m[filters.sort])}</td>}
+            <td>{row.blocked && <strong>Blocked </strong>}{row.flags.length ? row.flags.map(flag => <span key={flag} className="badge">{label(flag)}</span>) : '—'}</td>
+            <td onClick={e => e.stopPropagation()}><div className="table-actions">
+              <AskAiLink ask={{ scope: 'ranking', question: `Compare covered calls on ${row.underlying}${owned ? ' in my holdings' : ''}. Explain the ₹${m.strike} call expiring ${row.expiry} from the ranking dated ${time(run.input_cutoff)}.` }} />
+              <button onClick={() => open('risk')}>What-if</button>
+              <button onClick={() => open('draft')}>Backtest</button>
+            </div></td>
+          </tr>
+        })}</tbody></table></div>}
+      <footer>
+        <div className="finder-controls">
+          <span>Ranked {run.coverage.ranked} · Warnings {run.coverage.soft_flagged ?? '—'} · Blocked {run.coverage.blocked ?? '—'} · Filtered {Object.values(run.filter_exclusions ?? {}).reduce((a,b) => a+b, 0)}</span>
       {run.total > pageSize && <nav className="toolbar" aria-label="Rankings pages">
         <button type="button" disabled={page.offset === 0} onClick={() => setPage({ ...page, run: run.id, offset: page.offset - pageSize })}>Previous</button>
         <span>{page.offset + 1}–{Math.min(run.total, page.offset + pageSize)} of {run.total}</span>
         <button type="button" disabled={page.offset + pageSize >= run.total} onClick={() => setPage({ ...page, run: run.id, offset: page.offset + pageSize })}>Next</button>
       </nav>}
+        </div>
+        {universe && <p>{universe.contracts_covered != null
+          ? `Monitoring ${universe.contracts_covered} priority calls across ${universe.symbols_covered} stocks · nearest two expiries, strikes up to 15% above spot`
+          : 'Stream coverage unavailable'} · {universe.observed_calls} calls observed across all feeds. Adding puts for collars will share the subscription budget and reduce call coverage.</p>}
+        <details><summary>Eligibility and exclusions</summary>
+          <p>Unknown or banned MWPL status blocks a call. Wide spreads and unverified bid sizes are warnings. Called chance is a risk-neutral model estimate without dividends.</p>
+          {Object.entries(run.exclusion_counts).map(([reason,n]) => <p key={reason}>{label(reason)} · {n}</p>)}
+          {Object.entries(run.filter_exclusions ?? {}).map(([reason,n]) => <p key={reason}>Filtered by {label(reason)} · {n}</p>)}
+        </details>
+      </footer>
     </>}
-  </>
+    {selected && <OpportunityDrawer selection={selected} owned={owned} close={() => setSelected(undefined)} />}
+  </section>
 }
 
-function PositionView({ strategy }: { strategy: string }) {
+export function PositionView({ strategy }: { strategy: string }) {
   const [account, setAccount] = useState<'paper' | 'broker'>('paper')
   const [revision, setRevision] = useState(0)
   const requestKey = `${account}:${revision}`

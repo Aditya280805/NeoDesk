@@ -1,0 +1,65 @@
+import type { LegForm } from './whatIfRisk'
+
+export const sorts = {
+  annualized_yield_pct: 'Annualized yield', risk_adjusted_yield: 'Risk-adjusted yield',
+  downside_cushion_pct: 'Cushion', prob_called: 'Lowest called chance',
+  gross_premium_yield_pct: 'Gross premium yield', if_called_return_pct: 'If-called return',
+}
+export type Sort = keyof typeof sorts
+export const defaults = {
+  stock: '', expiry: '', days: '', cushion: '', probability: '', liquid: false, blocked: false,
+  sort: 'annualized_yield_pct' as Sort,
+}
+export type Filters = typeof defaults
+export const pageSize = 25
+export type Candidate = {
+  id: string; underlying: string; expiry: string; flags: string[]; blocked: boolean
+  held_shares?: string; free_shares?: string; lots_coverable?: number
+  metrics: Record<string, string | number | null>
+  legs: { instrument_id: string; side: string; quantity: string }[]
+}
+export type Ranking = {
+  id: string; input_cutoff: string; total: number; source: string; calculator_version: string
+  coverage: { ranked: number; blocked?: number; flagged: number; soft_flagged?: number
+    universe?: { symbols_covered: number | null; contracts_covered: number | null; observed_calls: number } }
+  exclusion_counts: Record<string, number>; filter_exclusions: Record<string, number>
+  opportunities: Candidate[]
+}
+export type Result = { run: Ranking | null; ranking_state: string
+  metric_definitions: Record<string, { label: string; formula: string }> }
+
+export function rankingQuery(f: Filters, owned: boolean, offset: number, run: string) {
+  const q = new URLSearchParams({ limit: String(pageSize), offset: String(offset), sort_by: f.sort,
+    min_days: '7', holdings_only: String(owned), include_flagged: String(f.blocked) })
+  if (run) q.set('run_id', run)
+  if (f.stock.trim()) q.set('underlying', f.stock.trim())
+  if (f.expiry) q.set('expiry', f.expiry)
+  if (f.days) q.set('max_days', f.days)
+  if (f.cushion) q.set('min_cushion_pct', f.cushion)
+  if (f.probability) q.set('max_prob_called', String(Number(f.probability) / 100))
+  if (f.liquid) q.set('min_liquidity', '50')
+  return q.toString()
+}
+
+export function seedLegs(row: Candidate, owned: boolean): LegForm[] {
+  const m = row.metrics
+  const common = { symbol: row.underlying, quantity: String(m.lot_size) }
+  const call: LegForm = { ...common, kind: 'call', side: 'SELL', price: String(m.call_bid ?? ''),
+    expiry: row.expiry, strike: String(m.strike) }
+  return owned ? [call] : [{ ...common, kind: 'stock', side: 'BUY', price: String(m.stock_price ?? ''),
+    expiry: '', strike: '' }, call]
+}
+
+export function draftRules(row: Candidate) {
+  const m = row.metrics
+  const otm = Number(m.upside_to_strike_pct)
+  const days = Number(m.days_remaining)
+  if (m.upside_to_strike_pct == null || !(otm >= 0 && otm <= 50 && days >= 1 && days <= 90))
+    throw new Error('Historical drafts require a strike 0–50% above spot and 1–90 days to expiry.')
+  return { kind: 'covered_call', source: 'nse_archive', underlying_id: row.underlying,
+    call_otm_percent: otm.toFixed(3), min_days_to_expiry: days }
+}
+
+export function percent(value: string | number | null | undefined, fraction = false) {
+  return value == null ? '—' : (Number(value) * (fraction ? 100 : 1)).toFixed(2) + '%'
+}

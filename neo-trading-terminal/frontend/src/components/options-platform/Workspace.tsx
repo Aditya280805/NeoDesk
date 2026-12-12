@@ -82,10 +82,10 @@ function OwnedWorkspace({ storedEnabled }: { storedEnabled: boolean }) {
   }, [storedEnabled])
   const tabs = ['Data readiness', 'Strategies', 'Monitoring', 'Scanner', 'Backtesting', 'Explanations']
   const failedResources = Object.entries(errors)
-  return <Context.Provider value={{ request, cancel, busy: pending > 0, selectReport: (kind, id) => { cancel('explanation'); cancel('explanation-reports'); setSelected({ kind, id }); setTab('Explanations') } }}><main className="options-platform">
+  return <Context.Provider value={{ request, cancel, busy: pending > 0, selectReport: (kind, id) => { cancel('explanation'); cancel('explanation-reports'); setSelected({ kind, id }); setTab('Explanations') } }}><section className="options-platform">
     <div className="page-heading"><div><h1>Options workspace</h1><p>Private saved evidence, explicit assumptions and independently running jobs. No order placement.</p></div></div>
     {storedEnabled && <div className="button-row">
-      <Link className="text-link" href="/strategies/">Covered Calls and Strategy Builder</Link>
+      <Link className="text-link" href="/opportunities/">Covered calls</Link>
       <Link className="text-link" href="/options-chat/">AI chat</Link>
     </div>}
     <nav aria-label="Options workspace sections" className="op-tabs">{tabs.map(t => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>{t}</button>)}</nav>
@@ -97,5 +97,5 @@ function OwnedWorkspace({ storedEnabled }: { storedEnabled: boolean }) {
     <div hidden={tab !== 'Scanner'}><Jobs kind="scans" visible={tab === 'Scanner'} /></div>
     <div hidden={tab !== 'Backtesting'}><Jobs kind="backtests" visible={tab === 'Backtesting'} /></div>
     <div hidden={tab !== 'Explanations'}><Explanations key={`${selected.kind}:${selected.id}`} selected={selected} /></div>
-  </main></Context.Provider>
+  </section></Context.Provider>
 }

@@ -2,7 +2,7 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { createContext, ReactNode, useContext, useEffect, useRef, useState } from 'react'
-import { Activity, BarChart3, FlaskConical, Link2, LogOut, Wallet, Moon, Sun, MessageCircle } from 'lucide-react'
+import { Target, Activity, BarChart3, FlaskConical, Link2, LogOut, Wallet, Moon, Sun, MessageCircle } from 'lucide-react'
 import { api, failure, clearLegacyAuthToken, Status, User } from '@/lib/api'
 import { useMarketStore } from '@/stores/marketStore'
 import { useTheme } from 'next-themes'
@@ -19,16 +19,17 @@ const routes = [
   ['/stocks/', 'Stocks', BarChart3],
   ['/indices/', 'Indices & F&O', Activity],
   ['/options/', 'Option chain', Activity],
-  ['/options-platform/', 'Options workspace', FlaskConical],
-  ['/options-chat/', 'AI chat', MessageCircle],
-  ['/trading/', 'Current Portfolio', Wallet],
+  ['/opportunities/', 'Opportunities', Target],
   ['/strategies/', 'Strategy lab', FlaskConical],
+  ['/options-chat/', 'AI chat', MessageCircle],
+  ['/trading/', 'Portfolio', Wallet],
   ['/connections/', 'Connections', Link2]
 ] as const
 const routeGroups = [
-  { label: 'Markets', links: routes.slice(0, 3) },
-  { label: 'Research', links: [...routes.slice(3, 6), routes[7]] },
-  { label: 'Account', links: [routes[6], routes[8]] },
+  { label: 'Markets', links: routes.slice(0, 4) },
+  { label: 'Strategies', links: routes.slice(4, 6) },
+  { label: 'AI', links: routes.slice(6, 7) },
+  { label: 'Account', links: routes.slice(7) },
 ]
 
 function WorkspaceNav({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {

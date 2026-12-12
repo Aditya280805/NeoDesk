@@ -32,7 +32,7 @@ export default function HoldingFitPanel() {
     <section className="panel padded fit-panel" aria-label="Covered-call history on my holdings">
       <header className="whatif-header">
         <History size={16} />
-        <b>Covered calls on my holdings</b>
+        <b>History on your holdings</b>
         <small>History from NSE daily closes · low confidence · not a recommendation</small>
       </header>
       <div className="whatif-actions">

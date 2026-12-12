@@ -25,7 +25,10 @@ export default function StrategyDraftCard({ draft: initialDraft, resolution: ini
   const [error, setError] = useState('')
   const [job, setJob] = useState<Job | null>(null)
   const mounted = useRef(true)
-  useEffect(() => () => { mounted.current = false }, [])
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   const running = job !== null && !TERMINAL_JOB.includes(job.status)
   useEffect(() => {

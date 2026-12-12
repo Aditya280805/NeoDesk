@@ -1,0 +1,55 @@
+.finder { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.finder > header, .finder-mode, .finder-tabs, .finder-controls, .finder-status, .finder-filters, .finder-drawer article > header {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+}
+.finder > header, .finder-drawer article > header { justify-content: space-between; }
+.finder h1 { font-size: 26px; font-weight: 600; letter-spacing: -.03em; margin: 0; }
+.finder-mode, .finder-status, .finder-panel footer { font-size: 12px; color: var(--muted); }
+.finder-tabs { border-bottom: 1px solid var(--line); gap: 4px; }
+.finder-tabs button { background: transparent; border: 0; border-radius: 0; padding: 10px 15px; border-bottom: 2px solid transparent; }
+.finder-tabs button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); font-weight: 650; }
+.finder-panel { min-width: 0; overflow: hidden; }
+.finder-controls, .finder-status, .finder-filters, .finder-panel > p, .finder-panel footer { padding: 14px 18px; }
+.finder-controls h2 { margin: 0 auto 0 0; font-size: 17px; }
+.finder-controls select { margin-left: 6px; }
+.finder-filters { background: var(--panel-hover); border-block: 1px solid var(--line); align-items: flex-end; }
+.finder-filters label, .finder-controls label { font-size: 12px; color: var(--muted); }
+.finder-filters label { display: flex; gap: 6px; flex-direction: column; }
+.finder-filters label:has(input[type=checkbox]) { flex-direction: row; align-items: center; min-height: 36px; }
+.finder-filters input:not([type=checkbox]), .finder-filters select { width: 120px; color: var(--text); background: var(--panel); }
+.finder-filters input[type=date] { width: 148px; }
+.finder-filters input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--accent); }
+.finder-status strong { text-transform: capitalize; color: var(--text); }
+.finder-status span:last-child { margin-left: auto; }
+.finder-panel table { width: 100%; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.finder-panel :is(th, td) { padding: 11px 10px; text-align: right; }
+.finder-panel th:first-child { text-align: left; position: sticky; left: 0; background: var(--panel); z-index: 1; }
+.finder-panel tbody tr { cursor: pointer; }
+.finder-panel tbody tr:hover :is(th,td) { background: var(--panel-hover); }
+.finder-panel .table-actions { display: flex; gap: 6px; align-items: center; }
+.finder-panel .table-actions button { padding: 5px 8px; font-size: 12px; }
+.finder-panel footer { border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.finder-panel footer .finder-controls { padding: 0; justify-content: space-between; }
+.finder-panel footer p { margin: 0; }
+.finder-panel summary { cursor: pointer; color: var(--accent); }
+.finder-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; padding: 0; width: min(640px,100vw); max-width: 100%; height: 100dvh; max-height: 100dvh; background: var(--panel); color: var(--text); border: 0; border-left: 1px solid var(--line); overflow: auto; overscroll-behavior: contain; }
+.finder-drawer::backdrop { background: rgb(8 19 36 / 45%); }
+body:has(.finder-drawer[open]) { overflow: hidden; }
+.finder-drawer article { padding: 0 22px 24px; overflow-wrap: anywhere; }
+.finder-drawer article > header { position: sticky; z-index: 2; top: 0; background: var(--panel); padding: 16px 0; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.finder-drawer h2 { flex: 1; margin: 0; font-size: 18px; }
+.finder-drawer .finder-tabs { margin-bottom: 14px; }
+.finder-drawer h3 { margin: 20px 0 8px; font-weight: 600; }
+.finder-drawer .finder-metrics { margin-block: 18px; font-size: 13px; }
+.finder-drawer .finder-metrics > div { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding-block: 10px; border-bottom: 1px solid var(--line); }
+.finder-drawer .finder-metrics dt { color: var(--muted); }
+.finder-drawer .finder-metrics dd { text-align: right; font-variant-numeric: tabular-nums; }
+.finder-drawer .finder-metrics dd.fine-print { grid-column: 1 / -1; text-align: left; }
+@media (max-width: 600px) {
+  .finder > .finder-tabs { display: grid; grid-template-columns: 1fr 1fr; }
+  .finder-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .finder-filters input:not([type=checkbox]), .finder-filters select { width: 100%; min-width: 0; }
+  .finder-controls, .finder-status, .finder-filters, .finder-panel footer { padding: 12px; }
+  .finder-controls h2 { width: 100%; }
+  .finder-controls select { max-width: 170px; }
+}
