@@ -4,6 +4,7 @@ import StrategyBuilder from '@/components/StrategyBuilder'
 import Workspace from '@/components/options-platform/Workspace'
 import BacktestCompare from '@/components/BacktestCompare'
 import StrategyWatches from '@/components/StrategyWatches'
+import PayoffLab from '@/components/PayoffLab'
 import { isWatchList, unreadCount } from '@/lib/strategyWatch'
 import InstrumentPicker from '@/components/InstrumentPicker'
 import { api, failure, Instrument, money } from '@/lib/api'
@@ -25,7 +26,7 @@ type ActiveStrategy = {
 export default function Strategies() {
   const { status, user } = useTerminal()
   const storedEnabled = status?.fno_dashboard_enabled !== false
-  const [view, setView] = useState<'advanced' | 'backtest' | 'builder' | 'compare' | 'watches'>('builder')
+  const [view, setView] = useState<'advanced' | 'backtest' | 'builder' | 'compare' | 'payoff' | 'watches'>('builder')
   const [unread, setUnread] = useState(0)
   useEffect(() => {
     let live = true
@@ -155,11 +156,13 @@ export default function Strategies() {
     <>
       <nav className="toolbar" aria-label="Strategy sections">
         {storedEnabled && <button type="button" aria-pressed={view === 'builder'} onClick={() => setView('builder')}>Strategy builder</button>}
+        <button type="button" aria-pressed={view === 'payoff'} onClick={() => setView('payoff')}>Payoff</button>
         <button type="button" aria-pressed={view === 'compare'} onClick={() => setView('compare')}>My backtests</button>
         <button type="button" aria-pressed={view === 'watches'} onClick={() => setView('watches')}>Watches{unread > 0 ? ` (${unread} new)` : ''}</button>
         <button type="button" aria-pressed={view === 'backtest'} onClick={() => setView('backtest')}>Moving-average backtests</button>
         <button type="button" aria-pressed={view === 'advanced'} onClick={() => setView('advanced')}>Advanced</button>
       </nav>
+      {view === 'payoff' && <PayoffLab />}
       {view === 'compare' && <BacktestCompare />}
       {view === 'watches' && <StrategyWatches onSeen={clearUnread} />}
       {view === 'advanced' && <Workspace />}

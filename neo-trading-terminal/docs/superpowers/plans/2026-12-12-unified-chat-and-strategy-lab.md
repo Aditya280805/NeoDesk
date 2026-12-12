@@ -114,3 +114,6 @@ That's roughly 2 of 7 roadmap items done, plus most of the maths port. Everythin
 3. Phase B steps 1–3 (templates, payoff engine, payoff card in chat).
 4. Strategy Lab picker.
 5. Roadmap items 2 and 7, then 4, 3, 5 and 6.
+
+
+**Payoff lab (uncommitted):** general multi-leg payoff engine, 23 templates priced from the live chain, chance of profit and ±1σ expected move (closes the expected-move item).

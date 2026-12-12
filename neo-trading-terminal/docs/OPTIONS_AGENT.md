@@ -650,3 +650,13 @@ Archive mode replays the same rules over up to five years of daily closes:
   bid = ask = close. The signal fires on one close, entry fills at the next shared close, and the last shared close marks
   the position (an option is marked on its final traded day, not settled). The response warns when a split or bonus
   falls inside the window, because archive prices are unadjusted.
+
+## Payoff lab
+
+`app/terminal/payoff_engine.py` computes the expiry payoff of up to 8 legs (calls, puts, stock): net debit/credit, max
+profit and max loss (flagged unlimited from the slope past the highest strike), exact breakevens, reward-to-risk and a
+chart curve. With an underlying price, IV and days to expiry it adds chance of profit and the ±1σ expected move from a
+driftless lognormal (model estimates, not forecasts). 23 template shapes (the list follows Indian-Option-MCP, MIT) are
+priced from a chain snapshot; a leg with no traded price stops the build instead of being priced at zero. Without a
+spot, the put-call parity forward at the ATM strike is used and labelled. Routes: `GET /api/options-platform/payoff/templates`,
+`POST .../payoff/template`, `POST .../payoff`. UI: Strategy Lab → Payoff.

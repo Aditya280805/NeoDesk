@@ -351,3 +351,14 @@ html.dark, .auth-page {
 .strategy-watch-alerts li { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem .6rem; border-radius: 8px; background: rgba(255,255,255,.03); font-size: .85rem; }
 .strategy-watch-alerts li.unread { border-left: 3px solid var(--accent, #d4a64a); }
 .strategy-watch-links { flex-shrink: 0; }
+
+/* Payoff lab */
+.payoff-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; margin: 12px 0; }
+.payoff-metrics dt { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; opacity: .7; }
+.payoff-metrics dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+.payoff-chart { width: 100%; max-width: 720px; height: auto; display: block; margin: 8px 0; }
+.payoff-line { stroke: var(--accent, #4f8cff); stroke-width: 2; }
+.payoff-zero { stroke: currentColor; stroke-opacity: .35; stroke-dasharray: 4 4; }
+.payoff-breakeven { stroke: currentColor; stroke-opacity: .25; }
+.payoff-label { font-size: 11px; fill: currentColor; fill-opacity: .7; }
+.payoff-lab table input, .payoff-lab table select { width: 100%; min-width: 70px; }

@@ -155,3 +155,40 @@ async def check_watches(request:Request):
 def read_alerts(request:Request):
     owner=get_user_id(request);_watches(request).mark_read(owner)
     return dict(ok=True)
+
+
+# Payoff engine: pure calculation on the legs the user supplies or a chain snapshot they loaded. Nothing is ordered.
+async def _payoff_body(request,model):
+    get_user_id(request)
+    raw=await request.body()
+    if len(raw)>512*1024:raise HTTPException(413,'Payoff request is too large.')
+    from pydantic import ValidationError
+    try:return model.model_validate(json.loads(raw or b'{}'))
+    except (ValueError,ValidationError) as exc:
+        errors=getattr(exc,'errors',None)
+        detail='; '.join(f"{'.'.join(str(x) for x in e.get('loc',()))}: {e.get('msg')}" for e in errors()[:4]) if errors else str(exc)
+        raise HTTPException(422,detail[:400]) from None
+
+@history_router.get('/payoff/templates')
+def payoff_templates(request:Request):
+    get_user_id(request)
+    from ..payoff_engine import template_catalogue
+    return dict(templates=template_catalogue())
+
+@history_router.post('/payoff/template')
+async def payoff_template(request:Request):
+    from ..payoff_engine import TemplatePayoffRequest, analyze, build_template
+    body=await _payoff_body(request,TemplatePayoffRequest)
+    try:
+        built=build_template(body.model_dump(exclude={'iv_percent','days_to_expiry','fees_inr'}))
+        analysis=analyze({'legs':built['legs'],'spot':body.spot or built['reference_price'],'iv_percent':body.iv_percent,'days_to_expiry':body.days_to_expiry,'fees_inr':body.fees_inr})
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)[:400]) from None
+    return {**built,'analysis':analysis}
+
+@history_router.post('/payoff')
+async def payoff(request:Request):
+    from ..payoff_engine import PayoffRequest, analyze
+    body=await _payoff_body(request,PayoffRequest)
+    try:return analyze(body)
+    except ValueError as exc:raise HTTPException(422,str(exc)[:400]) from None
