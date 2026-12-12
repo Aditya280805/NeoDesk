@@ -299,3 +299,28 @@ html.dark, .auth-page {
 .strategy-draft-actions button.primary:hover:not(:disabled) { background: var(--action-hover); }
 .strategy-draft-actions button:disabled { opacity: .55; cursor: not-allowed; }
 .strategy-draft-footnote { color: var(--muted); font-size: 11px; }
+
+/* What-if risk check (portfolio page) */
+.whatif-panel { display: grid; gap: 10px; margin-top: 12px; font-size: 13px; }
+.whatif-header { display: flex; align-items: center; gap: 8px; color: var(--text); }
+.whatif-header small { color: var(--muted); font-size: 11px; margin-left: auto; }
+.whatif-legs { display: grid; gap: 6px; }
+.whatif-leg { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.whatif-leg select, .whatif-leg input { padding: 6px 8px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; min-width: 0; }
+.whatif-leg input { width: 120px; }
+.whatif-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.whatif-actions button, .whatif-leg button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); color: var(--text); cursor: pointer; font: inherit; }
+.whatif-actions button.primary { background: var(--action); border-color: var(--action); color: #fff; }
+.whatif-actions button:disabled { opacity: .55; cursor: not-allowed; }
+.whatif-result { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.whatif-result table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.whatif-result th, .whatif-result td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+.whatif-result th { color: var(--muted); font-weight: 500; font-size: 11px; }
+.whatif-result td small { color: var(--muted); margin-left: 6px; }
+.whatif-new_breach td, .whatif-worse td:last-child { color: var(--red); }
+.whatif-resolved td:last-child, .whatif-better td:last-child { color: var(--green); }
+.whatif-exposure { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 16px; margin: 0; }
+.whatif-exposure dt { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.whatif-exposure dd { margin: 2px 0 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.whatif-notes { margin: 0; padding-left: 18px; color: var(--body-text); }
+.whatif-error { color: var(--red); margin: 0; }

@@ -369,6 +369,31 @@ class OptionsAgent:
         return await draft_from_message(self.config, getattr(self, 'strategy_history', None), user_id, message,
                                         archive=getattr(self, 'strategy_archive', None))
 
+    async def whatif_risk(self, user_id, body):
+        """Proposed legs on a copy of the live snapshot, re-checked with the user's own risk policy. Read-only."""
+        from datetime import UTC, datetime
+        from app.terminal.portfolio_whatif import what_if
+        deadline = time.monotonic() + self.deadline_seconds
+        with self.guard:
+            if user_id in self.refresh_active or user_id in self.active or user_id in self.mcp.pending:
+                raise HTTPException(409, 'An options request is already running.')
+            self.refresh_active.add(user_id)
+        try:
+            async with asyncio.timeout_at(deadline):
+                policy = await asyncio.to_thread(self.risk_store.get_policy, user_id)
+                generation = await asyncio.to_thread(self._generation, user_id, 'risk')
+                snapshot = await asyncio.to_thread(self.mcp.portfolio_service.fetch, user_id, expected_generation=generation,
+                                                   deadline_monotonic=deadline)
+        except TimeoutError:
+            raise HTTPException(504, 'Reading your portfolio timed out. Please retry.') from None
+        finally:
+            with self.guard:
+                self.refresh_active.discard(user_id)
+        try:
+            return what_if(snapshot, policy, body.legs, datetime.now(UTC))
+        except ValueError as error:
+            raise HTTPException(422, str(error)[:300]) from None
+
     async def portfolio_chat(self, user_id, body, *, harness=None, parent_run_id=None):
         return await self._run_specialist(user_id, body, specialist_scope('portfolio', None), None, harness=harness, parent_run_id=parent_run_id)
 

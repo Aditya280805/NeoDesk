@@ -9,9 +9,9 @@
 | — | Max pain, PCR, OI walls, IV skew (25-delta RR/butterfly), gamma proxy | **Already existed** (`quant_microstructure.py`, `quant_surface.py`) |
 | — | Expected move (1σ / 1.645σ / 1.96σ) | Not started. Small: F·σ·√T on the live surface |
 | — | Multi-leg payoff and breakevens | **Partial.** `spread_payoff` covers only bull call and bear put debit spreads |
-| 2 | Agent drafts a strategy, user runs the backtest | **Done** (uncommitted): covered call / collar drafts from chat, draft card, Run backtest, Explain result |
+| 2 | Agent drafts a strategy, user runs the backtest | **Done.** Commits `4db9680`, `226a526` (NSE archive) |
 | 3 | Holding strategy-fit (covered call / collar on what you own) | Not started |
-| 4 | Pre-trade what-if risk | Not started |
+| 4 | Pre-trade what-if risk | **Done** (uncommitted): portfolio panel, deterministic before/after checks; margin not modelled |
 | 5 | Compare backtests and tweak-and-rerun | Not started |
 | 6 | Monitoring, then alert explanation | Not started |
 | 7 | Engine limits (replay longer than 7 days, more backtest kinds) | Not started |

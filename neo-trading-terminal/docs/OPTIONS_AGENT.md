@@ -299,6 +299,25 @@ Defaults are always stated on the card: zero costs when none are given, a quote 
 sampling interval, and capital that covers buying the stock in every cycle (unassigned shares are kept, not reused).
 Fees are charged per leg, as the engine does.
 
+## Pre-trade what-if risk
+
+On **Current Portfolio**, the *What-if risk check* panel (or a holding's **What if…** button, which starts a covered
+call) sends proposed legs to `POST /api/options-agent/portfolio/what-if-risk`. `portfolio_whatif.py` copies the live
+snapshot, adds the legs as rows marked `proposed_trade`, runs the same `evaluate_portfolio_risk` with the user's own
+policy before and after, and reports each check as new breach, resolved, worse, better, unchanged or not modelled.
+
+- **Concentration** changes with proposed stock buys and sells. It needs verified underlying keys: an NSE cash
+  holding matched to the catalogue by exchange + token, with no conflicting fields, is verified and keyed
+  `NSE:<symbol>` (`underlying_identity_basis: catalogue_token_match`). Symbol-only matches, other segments and
+  provider-supplied keys stay unverified, so a portfolio containing one reads "cannot assess".
+- **Expiry** includes the proposed option and future legs.
+- **Margin is not modelled**: the broker margin for the legs is unknown, and the panel says so.
+- **Daily loss** is unchanged, because a proposal has no P&L today.
+- An informational exposure block (cash for stock, premium received, the symbol's share of holdings value) is
+  computed from snapshot market values. It is not a policy check.
+
+Nothing is sent to the broker. Selling more stock than you hold, or a stock leg with no price, is refused with 422.
+
 ## Verification and release gates
 
 From `backend/` using the constrained harness environment:
