@@ -14,156 +14,9 @@ import { hasAskParams, parseAskParams, scopeLabel, type PinnedScope } from '@/li
 import StrategyDraftCard from '@/components/StrategyDraftCard'
 import { isDraftReply, type DraftResolution, type StrategyDraft } from '@/lib/strategyDraft'
 
-function renderInline(text: string): React.ReactNode[] {
-  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|'[^']+'|\b(?:zero active policy breaches|no active policy breaches|0 active policy breaches)\b|\b(?:cannot_assess|cannot assess)\b|\b(?:breached|breach|active breaches)\b|\b(?:passed|pass)\b|\b(?:limit_not_configured|limit not configured)\b|\b(?:put\/call ratio|pcr|call oi|put oi|open interest)\b|\b(?:holdings value|invested value|unrealized p&l|realized p&l|available margin|available cash)\b)/gi
-
-  const parts = text.split(tokenRegex)
-  return parts.map((part, index) => {
-    if (!part) return null
-
-    if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
-      const inner = part.slice(2, -2)
-      return (
-        <strong key={index} className="chat-bold">
-          {renderInline(inner)}
-        </strong>
-      )
-    }
-
-    if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
-      return (
-        <code key={index} className="chat-inline-code">
-          {part.slice(1, -1)}
-        </code>
-      )
-    }
-
-    if (part.startsWith("'") && part.endsWith("'") && part.length >= 2) {
-      const inner = part.slice(1, -1)
-      if (inner.includes('_') || inner === 'cannot_assess' || inner === 'limit_not_configured' || inner === 'breached') {
-        return (
-          <code key={index} className="chat-inline-code">
-            {inner}
-          </code>
-        )
-      }
-      return <span key={index} className="chat-quoted">&lsquo;{inner}&rsquo;</span>
-    }
-
-    const lower = part.toLowerCase()
-    if (lower.includes('zero active policy breaches') || lower.includes('no active policy breaches') || lower.includes('0 active policy breaches') || lower === 'passed' || lower === 'pass') {
-      return (
-        <span key={index} className="chat-status-pass">
-          {part}
-        </span>
-      )
-    }
-    if (lower.includes('cannot_assess') || lower.includes('cannot assess') || lower.includes('limit_not_configured') || lower.includes('limit not configured')) {
-      return (
-        <span key={index} className="chat-status-unconfigured">
-          {part}
-        </span>
-      )
-    }
-    if (lower.includes('breach') || lower.includes('breached') || lower.includes('active breaches')) {
-      return (
-        <span key={index} className="chat-status-breach">
-          {part}
-        </span>
-      )
-    }
-    if (
-      lower.includes('put/call ratio') ||
-      lower === 'pcr' ||
-      lower === 'call oi' ||
-      lower === 'put oi' ||
-      lower === 'open interest' ||
-      lower.includes('holdings value') ||
-      lower.includes('invested value') ||
-      lower.includes('p&l') ||
-      lower.includes('available margin') ||
-      lower.includes('available cash')
-    ) {
-      return (
-        <span key={index} className="chat-metric-tag">
-          {part}
-        </span>
-      )
-    }
-
-    return part
-  })
-}
-
-function FormattedAnswer({ content }: { content: string }) {
-  if (!content) return null
-
-  const raw = content.trim()
-  const lines = raw.split('\n')
-  const blocks: React.ReactNode[] = []
-  let currentList: string[] = []
-  let listKey = 0
-
-  const flushList = () => {
-    if (currentList.length > 0) {
-      blocks.push(
-        <ul key={`ul-${listKey++}`} className="chat-bullet-list">
-          {currentList.map((item, i) => (
-            <li key={i} className="chat-bullet-item">
-              {renderInline(item)}
-            </li>
-          ))}
-        </ul>
-      )
-      currentList = []
-    }
-  }
-
-  for (let i = 0; i < lines.length; i++) {
-    const rawLine = lines[i]
-    const trimmed = rawLine.trim()
-
-    if (!trimmed) {
-      flushList()
-      continue
-    }
-
-    if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-      currentList.push(trimmed.slice(2).trim())
-      continue
-    }
-
-    flushList()
-
-    if (trimmed.startsWith('### ')) {
-      blocks.push(
-        <h4 key={`h4-${i}`} className="chat-subheading">
-          {renderInline(trimmed.slice(4).trim())}
-        </h4>
-      )
-      continue
-    }
-    if (trimmed.startsWith('## ')) {
-      blocks.push(
-        <h3 key={`h3-${i}`} className="chat-heading">
-          {renderInline(trimmed.slice(3).trim())}
-        </h3>
-      )
-      continue
-    }
-
-    blocks.push(
-      <p key={`p-${i}`} className="chat-paragraph">
-        {renderInline(trimmed)}
-      </p>
-    )
-  }
-
-  flushList()
-
-  return <div className="chat-formatted-body">{blocks}</div>
-}
-
+import Markdown from '@/features/chat/Markdown'
+import HistoryRail, { type SavedSession } from '@/features/chat/HistoryRail'
+import PageHeader from '@/components/PageHeader'
 type ConcreteScope = 'chain' | 'portfolio' | 'risk'
 type Context = { underlying: string; exchange: string; expiry: string | null }
 type Leg = { side: string; symbol: string; strike: number; ltp: number | null; close_price?: number | null; volume: number | null; open_interest: number | null }
@@ -201,10 +54,21 @@ type Reply =
   | { scope: 'portfolio'; agent_id: string; conversation_id: string; answer: string; portfolio_snapshot: PortfolioSnapshot; evidence_ids: string[]; created_at: string }
   | { scope: 'risk'; agent_id: string; conversation_id: string; answer: string; risk_snapshot: RiskSnapshot; evidence_ids: string[]; risk_report_ids: string[]; created_at: string }
   | { scope: 'clarify'; agent_id: string; conversation_id: string | null; answer: string; created_at: string }
-type SpecialTurn = { scope: 'ranking' | 'report' | 'analytics' | 'strategy_draft'; agent_id: string; answer: string; analytics?: AnalyticsResult; historicalInput?: unknown; context?: Context; actionId?: string; citations?: string[]; draft?: StrategyDraft | null; resolution?: DraftResolution | null }
+type SpecialTurn = { scope: 'ranking' | 'report' | 'analytics' | 'strategy_draft' | 'history'; agent_id: string; answer: string; savedScope?: string; analytics?: AnalyticsResult; historicalInput?: unknown; context?: Context; actionId?: string; citations?: string[]; draft?: StrategyDraft | null; resolution?: DraftResolution | null }
 type Turn = (Reply | SpecialTurn) & { question: string }
 const initialContext: Context = { underlying: 'NIFTY', exchange: 'nse_fo', expiry: null }
-const suggestions = ['Summarize my portfolio.', 'Rank covered calls by annualized yield.', 'Check my portfolio risk limits.']
+const suggestions = ['Summarize my portfolio.', 'Check my portfolio risk limits.', 'Show NIFTY open interest by strike.', 'Rank covered calls by annualized yield.']
+const answerLabels: Record<string, string> = {
+  chain: 'Options analysis', portfolio: 'Portfolio analysis', risk: 'Portfolio risk',
+  ranking: 'Covered-call rankings', analytics: 'Analytics', report: 'Saved report',
+  strategy_draft: 'Strategy drafting', clarify: 'Clarification',
+}
+const followUps: Record<string, Array<[string, PinnedScope]>> = {
+  portfolio: [['Check my risk', 'risk'], ['Covered-call ideas on my holdings', 'ranking']],
+  risk: [['Explain the biggest breach', 'risk'], ['What inputs are missing?', 'risk']],
+  chain: [['Where are the OI walls?', 'chain'], ['Show Greeks for ATM', 'chain']],
+  strategy_draft: [['Try 3% OTM', 'strategy_draft'], ['Compare with a collar', 'strategy_draft']],
+}
 
 const count = (value: number | null) => value == null ? 'Unavailable' : value.toLocaleString('en-IN', { maximumFractionDigits: 2 })
 const timestamp = (value: string) => new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true })
@@ -440,6 +304,7 @@ export default function OptionsChat() {
   const [status, setStatus] = useState<AgentStatus | null>(null)
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [turns, setTurns] = useState<Turn[]>([])
+  const [sessionId, setSessionId] = useState<string | null>(null)
   const [conversationId, setConversationId] = useState<string | null>(null)
   const [question, setQuestion] = useState('')
   const [busy, setBusy] = useState(false)
@@ -455,6 +320,7 @@ export default function OptionsChat() {
   const activeSnapshotVersion = useRef<number | null>(null)
   const chatAbort = useRef<AbortController | null>(null)
   const [chatStage, setChatStage] = useState('')
+  const [stageIndex, setStageIndex] = useState(0)
   const mounted = useRef(true)
   const revision = useRef(0)
   const bottom = useRef<HTMLDivElement>(null)
@@ -500,6 +366,7 @@ export default function OptionsChat() {
       setSnapshot(null)
       setSnapshotError('')
       setTurns([])
+      setSessionId(null)
       threads.current = {}
       setInputKey(key => key + 1)
       setHistoricalInput('')
@@ -601,6 +468,7 @@ export default function OptionsChat() {
     setSnapshot(null)
     setSnapshotError('')
     setTurns([])
+    setSessionId(null)
     threads.current = {}
     setInputKey(key => key + 1)
     setHistoricalInput('')
@@ -633,6 +501,43 @@ export default function OptionsChat() {
     resetConversationState(false)
   }
 
+  async function openHistory(id: string) {
+    if (activeChatVersion.current !== null || activeSnapshotVersion.current !== null) return
+    const version = ++revision.current
+    activeChatVersion.current = version
+    setBusy(true)
+    try {
+      const saved = await api<SavedSession>(`/options-agent/chat-sessions/${encodeURIComponent(id)}`)
+      if (!canPublish(version, revision.current, mounted.current)) return
+      resetConversationState(true)
+      setPolicyRevision(undefined)
+      threads.current = saved.specialist_threads
+      setSessionId(saved.id)
+      const lastContext = saved.turns.slice().reverse().find(turn => turn.scope === 'chain')?.citations.market_context
+      if (isRecord(lastContext) && typeof lastContext.underlying === 'string' && typeof lastContext.exchange === 'string'
+        && (lastContext.expiry === null || typeof lastContext.expiry === 'string')) {
+        setContext({ underlying: lastContext.underlying, exchange: lastContext.exchange, expiry: lastContext.expiry })
+      }
+      setTurns(saved.turns.map(turn => {
+        const draft = { ...turn, ...turn.citations, read_only: true }
+        if (isDraftReply(draft)) {
+          return { scope: 'strategy_draft', question: turn.question, answer: draft.answer, agent_id: draft.agent_id, draft: draft.draft, resolution: draft.resolution }
+        }
+        const citations = Object.values(turn.citations).flatMap(value =>
+          typeof value === 'string' ? [value] : Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [],
+        )
+        return { scope: 'history', savedScope: turn.scope, agent_id: turn.agent_id || turn.scope, question: turn.question, answer: turn.answer, citations: Array.from(new Set(citations)) }
+      }))
+    } catch (cause) {
+      if (canPublish(version, revision.current, mounted.current)) setError(failure(cause))
+    } finally {
+      if (activeChatVersion.current === version) {
+        activeChatVersion.current = null
+        setBusy(false)
+      }
+    }
+  }
+
   async function ask(message: string, resumeIndex?: number) {
     const trimmed = message.trim()
     if (
@@ -649,6 +554,7 @@ export default function OptionsChat() {
     const controller = new AbortController()
     chatAbort.current = controller
     setChatStage('Routing your question…')
+    setStageIndex(pinnedScope ? 1 : 0)
     setBusy(true)
     setError('')
     setScopeChangeConflict(false)
@@ -663,6 +569,7 @@ export default function OptionsChat() {
       }
       const body: Record<string, unknown> = {
         message: trimmed, workspace_chat: true,
+        ...(sessionId ? { session_id: sessionId } : {}),
         ...(resume?.context ? { context: resume.context } : context.underlying.trim() ? { context } : {}),
         ...(resume || imported ? { analytics_mode: true, historical_input: imported } :
           report ? { report_kind: report.kind, report_id: report.id, conversation_id: report.conversation } :
@@ -673,10 +580,14 @@ export default function OptionsChat() {
 
       const raw = await agentStream(path, body, controller.signal, stage => {
           if (canPublish(version, revision.current, mounted.current)) {
+            const phases: Record<string, number | undefined> = { routing: pinnedScope ? 1 : 0, processing: 1, mcp: 2, model: 3 }
+            const index = phases[stage]
+            if (index !== undefined) setStageIndex(current => Math.max(current, index))
             setChatStage(stage === 'model' ? 'Generating and validating your answer…' : stage === 'mcp' ? 'Reading current evidence…' : 'Request accepted…')
           }
         })
       if (!canPublish(version, revision.current, mounted.current)) return
+      if (isRecord(raw) && typeof raw.session_id === 'string') setSessionId(raw.session_id)
       // A pin applies to the question it was drafted for; follow-ups route normally.
       if (!resume && !imported && !report) setPinnedScope(null)
 
@@ -783,15 +694,12 @@ export default function OptionsChat() {
         : 'Market snapshot'
 
   return <>
-    <div className="page-heading">
-      <div>
-        <h1>AI chat<span className="accent">.</span></h1>
-        <p>Ask about options, strategies, portfolio ideas, holdings and risk.</p>
-      </div>
-      <span className="badge"><ShieldCheck size={13} /> READ ONLY</span>
-    </div>
+    <PageHeader title="AI chat" description="Ask about options, strategies, holdings and risk."
+      actions={<span className="badge"><ShieldCheck size={13} /> Read only</span>} />
 
-    <section className="panel options-chat-controls" aria-label="Market context">
+    <details className="panel options-context-disclosure">
+    <summary>Market context · {context.underlying || 'Choose an underlying'}</summary>
+    <section className="options-chat-controls" aria-label="Market context">
       <div className="toolbar">
           <label>
             Underlying
@@ -845,8 +753,7 @@ export default function OptionsChat() {
       <p className="options-context-note">Market context applies to new options questions. Refresh runs while this page is open and visible.</p>
       <p className="options-context-note" role="status">Monitoring: {monitoring ? visible ? 'active · refresh every 60 seconds' : 'paused · page hidden' : 'off'}</p>
     </section>
-
-    {effectiveScope === 'risk' && <PortfolioRiskSettings onRevision={setPolicyRevision} />}
+    </details>
 
     <div className="options-chat-layout">
       <section className="panel options-conversation" aria-label="Trading and portfolio conversation">
@@ -882,13 +789,12 @@ export default function OptionsChat() {
         <div className="options-messages" role="log" aria-label="Conversation messages" aria-live="polite">
           {!turns.length && (
             <div className="options-chat-welcome">
-              <span className="options-chat-symbol"><MessageCircle size={28} /></span>
-              <h2>What would you like to analyze?</h2>
-              <p>Ask a follow-up or switch topics here.</p>
+              <h2>What would you like to look at today?</h2>
+              <p>Ask about an option chain, your portfolio, or a risk check.</p>
               <div className="options-suggestions">
                 {suggestions.map(s => (
                   <button key={s} type="button" disabled={disabled || !status?.configured} onClick={() => { setQuestion(s); void ask(s) }}>
-                    {s}<span>↗</span>
+                    {s}
                   </button>
                 ))}
               </div>
@@ -901,21 +807,27 @@ export default function OptionsChat() {
               <div className="options-message options-user"><small>YOU</small><p>{turn.question}</p></div>
               <div className="options-message options-assistant">
                 <div className="options-assistant-header">
-                  <span className="agent-badge">
+                  <span className="agent-badge" data-agent-id={turn.agent_id} data-scope={turn.scope === 'history' ? turn.savedScope : turn.scope}>
                     <ShieldCheck size={14} className={`agent-icon ${turn.scope}`} />
-                    <b>{turn.scope === 'risk' ? 'Portfolio Risk Specialist' :
-                        turn.scope === 'portfolio' ? 'Portfolio Specialist' :
-                        turn.scope === 'chain' ? 'Options Trading Specialist' :
-                        turn.scope === 'strategy_draft' ? 'Strategy Drafter' :
-                        'Trading Specialist'}</b>
+                    <b>{answerLabels[turn.scope === 'history' ? turn.savedScope || '' : turn.scope] || 'Saved answer'}</b>
                   </span>
-                  <small>OPTIONS AGENT · {turn.agent_id} · scope: {turn.scope}</small>
                 </div>
                 <div className="options-answer-container">
                    {turn.scope === 'analytics' && turn.analytics
                     ? <AnalyticsEvidence result={turn.analytics} busy={disabled} onContinue={() => void ask(turn.question, index)} />
-                    : <FormattedAnswer content={turn.answer} />}
+                    : <Markdown content={turn.answer} />}
                   {turn.scope === 'report' && <small>Saved report evidence · {turn.citations?.join(', ')}</small>}
+                  {turn.scope === 'history' && !!turn.citations?.length && <details><summary>Evidence identifiers</summary><p>{turn.citations.join(', ')}</p></details>}
+                  {!!followUps[turn.scope]?.length && <div className="chat-follow-ups">
+                    {followUps[turn.scope].map(([label, scope]) => <button type="button" key={label} disabled={disabled} onClick={() => {
+                      setReport(null)
+                      setHistoricalInput('')
+                      setInputKey(key => key + 1)
+                      setPinnedScope(scope)
+                      setQuestion(label)
+                      questionInput.current?.focus()
+                    }}>{label}</button>)}
+                  </div>}
                   {turn.scope === 'strategy_draft' && turn.draft && turn.resolution && <StrategyDraftCard draft={turn.draft} resolution={turn.resolution} />}
                 </div>
                 {turn.scope === 'portfolio' && (
@@ -998,7 +910,12 @@ export default function OptionsChat() {
             </div>
           ))}
 
-          {busy && <p className="options-thinking" role="status">{chatStage || 'Preparing your answer…'} {<button type="button" onClick={() => chatAbort.current?.abort()}>Stop</button>}</p>}
+          {busy && chatStage && <div className="options-thinking">
+            <ol className="agent-pipeline" aria-label="Analysis progress">
+              {['Routing', 'Specialist', 'Evidence', 'Answer'].map((step, i) => <li key={step} aria-current={i === stageIndex ? 'step' : undefined}>{step}</li>)}
+            </ol>
+            <p role="status">{chatStage} <button type="button" onClick={() => chatAbort.current?.abort()}>Stop</button></p>
+          </div>}
           <div ref={bottom} />
         </div>
 
@@ -1014,7 +931,7 @@ export default function OptionsChat() {
         <form className="options-composer" onSubmit={submit}>
           {report && <p>Attached {report.kind} report · {report.id} <button type="button" onClick={() => setReport(null)}>Remove</button></p>}
           {pinnedScope && !report && <p className="ask-ai-pin">Asking the {scopeLabel[pinnedScope]} specialist directly <button type="button" onClick={() => setPinnedScope(null)}>Let AI choose</button></p>}
-          {status?.analytics_tools_enabled && status.analytics_composite_enabled && <HistoricalInputs key={inputKey} context={context} busy={disabled} historicalInput={historicalInput} setHistoricalInput={setHistoricalInput} setError={setError} />}
+          {status?.analytics_tools_enabled && status.analytics_composite_enabled && <details><summary>Attach data{historicalInput.trim() ? ' · Input added' : ''}</summary><HistoricalInputs key={inputKey} context={context} busy={disabled} historicalInput={historicalInput} setHistoricalInput={setHistoricalInput} setError={setError} /></details>}
           <label htmlFor="options-question">Your question</label>
           <div>
             <textarea
@@ -1025,17 +942,24 @@ export default function OptionsChat() {
               rows={2}
               disabled={busy}
               onChange={e => setQuestion(e.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  event.currentTarget.form?.requestSubmit()
+                }
+              }}
               placeholder="Ask about a strategy, your portfolio or risk…"
             />
             <button type="submit" className="primary" aria-label="Send question" disabled={disabled || !status?.configured || !question.trim()}>
               <Send size={17} />
             </button>
           </div>
-          <small>Read-only analysis · No trade execution · Evidence belongs to your signed-in account</small>
+          {question.length > 1800 && <small>{question.length} / 2,000</small>}
         </form>
-      </section>
-
+      <details className="options-latest-evidence" open={!!snapshotError || undefined}>
+      <summary>Latest evidence</summary>
       <aside id="market-snapshot" className="panel options-snapshot" aria-label="Latest option snapshot">
+        {effectiveScope === 'risk' && <PortfolioRiskSettings onRevision={setPolicyRevision} />}
         <div className="section-heading">
           <h2>{asideTitle}</h2>
           <span className={`badge ${stale || snapshotError ? 'amber' : ''}`}>
@@ -1114,6 +1038,9 @@ export default function OptionsChat() {
           </>
         )}
       </aside>
+      </details>
+      </section>
+      <HistoryRail active={sessionId} disabled={disabled} onOpen={openHistory} onNew={startNewChat}/>
     </div>
   </>
 }
