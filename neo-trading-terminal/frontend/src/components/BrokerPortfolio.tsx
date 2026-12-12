@@ -1,3 +1,4 @@
+import PageHeader from '@/components/PageHeader'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { Wallet } from 'lucide-react'
@@ -155,20 +156,10 @@ export default function BrokerPortfolio() {
 
   return (
     <>
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">YOUR KOTAK NEO ACCOUNT</p>
-          <h1>
-            Current Portfolio
-          </h1>
-          <p>Your delivery investments, open positions and orders in one place.</p>
-        </div>
-        <div className="button-row">
+      <PageHeader title="Current Portfolio" description="Your Kotak holdings, open positions and orders." actions={<div className="button-row">
           <AskAiLink label="Ask AI about my portfolio" ask={{ scope: 'portfolio', question: 'Summarize my portfolio: holdings value, P&L, cash and any data-quality limitations.' }} />
           <AskAiLink label="Check my risk" ask={{ scope: 'risk', question: 'Check my portfolio risk: which checks breach, which pass, and which cannot be assessed?' }} />
-        </div>
-
-      </div>
+        </div>} />
 
       <div className="metrics workstation-metrics portfolio-metrics">
         {[
