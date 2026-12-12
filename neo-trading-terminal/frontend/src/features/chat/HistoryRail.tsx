@@ -33,15 +33,20 @@ export default function HistoryRail({ active, disabled, onOpen, onNew }: {
   const [deleting, setDeleting] = useState<Session | null>(null)
   const [pending, setPending] = useState(false)
   const [generation, refresh] = useState(0)
-  const disclosure = useRef<HTMLDetailsElement>(null)
+  const drawer = useRef<HTMLDialogElement>(null)
+  const drawerButton = useRef<HTMLButtonElement>(null)
+  const [wide, setWide] = useState(false)
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return
-    const wide = window.matchMedia('(min-width: 1280px)')
-    const sync = () => { if (disclosure.current) disclosure.current.open = wide.matches }
+    const media = window.matchMedia('(min-width: 1280px)')
+    const sync = () => {
+      if (media.matches) drawer.current?.close()
+      setWide(media.matches)
+    }
     sync()
-    wide.addEventListener('change', sync)
-    return () => wide.removeEventListener('change', sync)
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
   }, [])
 
   useEffect(() => {
@@ -71,10 +76,8 @@ export default function HistoryRail({ active, disabled, onOpen, onNew }: {
   }
 
   const groups = ['Today', 'Yesterday', 'Previous 7 days', 'Earlier']
-  return <details ref={disclosure} className="panel chat-history">
-    <summary>Chat history</summary>
-    <div className="chat-history-body">
-      <button type="button" onClick={onNew} disabled={disabled || pending}>New chat</button>
+  const list = <div className="chat-history-body">
+      <button type="button" onClick={() => { onNew(); drawer.current?.close() }} disabled={disabled || pending}>New chat</button>
       <input type="search" aria-label="Search chats" placeholder="Search chats" maxLength={200} value={query} onChange={event => setQuery(event.target.value)} />
       {error && <p role="alert">{error}</p>}
       {!sessions.length && !error && <p>{query ? 'No matching chats.' : 'Your saved chats will appear here.'}</p>}
@@ -91,7 +94,10 @@ export default function HistoryRail({ active, disabled, onOpen, onNew }: {
               <button type="submit" disabled={pending}>Save</button>
               <button type="button" onClick={() => setEditing(null)} disabled={pending}>Cancel</button>
             </form> : <>
-              <button type="button" className="chat-history-title" aria-current={active === session.id ? 'true' : undefined} disabled={disabled || pending} onClick={() => void onOpen(session.id)}>
+              <button type="button" className="chat-history-title" aria-current={active === session.id ? 'true' : undefined} disabled={disabled || pending} onClick={() => {
+                void onOpen(session.id)
+                drawer.current?.close()
+              }}>
                 {session.title}
               </button>
               {deleting?.id === session.id ? <div className="chat-history-actions">
@@ -106,5 +112,26 @@ export default function HistoryRail({ active, disabled, onOpen, onNew }: {
         </section>
       })}
     </div>
-  </details>
+  return wide
+    ? <aside className="panel chat-history" aria-labelledby="history-rail-title">
+        <h2 id="history-rail-title">Chat history</h2>
+        {list}
+      </aside>
+    : <div className="chat-history">
+        <button ref={drawerButton} type="button" aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}>History</button>
+        <dialog ref={drawer} className="chat-history-drawer" aria-labelledby="history-drawer-title"
+          onClose={() => drawerButton.current?.focus()}
+          onKeyDown={event => {
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              drawer.current?.close()
+            }
+          }}>
+          <header>
+            <h2 id="history-drawer-title">Chat history</h2>
+            <button type="button" autoFocus onClick={() => drawer.current?.close()}>Close</button>
+          </header>
+          {list}
+        </dialog>
+      </div>
 }
