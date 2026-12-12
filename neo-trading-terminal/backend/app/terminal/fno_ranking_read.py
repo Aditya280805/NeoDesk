@@ -66,7 +66,7 @@ class RankingQuestion(RankingQuery):
 
 def query_saved_rankings(dsn, strategy_key, *, run_id=None, offset=0, limit=50,
                          underlying=None, expiry=None, sort_by="gross_premium_yield_pct",
-                         include_flagged=False):
+                         include_flagged=False, rate_percent=None):
     now = datetime.now(UTC)
     with connect(dsn) as db, db.transaction():
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -74,7 +74,7 @@ def query_saved_rankings(dsn, strategy_key, *, run_id=None, offset=0, limit=50,
         if definition is None:
             return None
         market = FnoReadService.metadata(db, now)
-        live = fno_live_rankings.snapshot(db, dsn, definition, now, market, run_id)
+        live = fno_live_rankings.snapshot(db, dsn, definition, now, market, run_id, rate_percent)
         run = fno_live_rankings.page(live, offset, limit, underlying, expiry, sort_by, include_flagged) if live else read_completed_page(db, strategy_key, run_id=run_id, offset=offset, limit=limit,
                                   underlying=underlying, expiry=expiry, sort_by=sort_by,
                                   include_flagged=include_flagged)

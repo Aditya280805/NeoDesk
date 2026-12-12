@@ -58,6 +58,9 @@ def test_candidate_contract():
     assert set(row) == {"underlying", "expiry", "metrics", "flags", "legs"}
     assert row["flags"] == []
     assert set(row["metrics"]) == {
+        "iv", "delta", "prob_called", "iv_reason", "iv_price_basis", "breakeven",
+        "downside_cushion_pct", "upside_to_strike_pct", "liquidity_score", "reason",
+        "limitations", "earnings_in_window", "earnings_reason",
         "ban_status", "days_remaining", "lot_size", "call_contract_id", "stock_contract_id",
         "analysis_quotes", "stock_price", "strike", "call_bid", "call_ask", "spread_ratio",
         "bid_quantity_units", "stock_quote_at", "call_quote_at", "stock_quote_source",
@@ -90,3 +93,21 @@ def test_ban_parser_requires_the_effective_session():
             parse_ban_csv(invalid, DAY)
     with pytest.raises(ValueError):
         parse_ban_csv(header, DAY - timedelta(days=1))
+
+
+def test_risk_reprices_mid_and_preserves_bid_facts():
+    import math
+    from app.terminal.fno_covered_call import covered_call_risk
+    from app.terminal.quant_pricing import black76
+
+    risk = covered_call_risk(1000, 20, 22, 1050, 30, 6.5)
+    tau = 30 / 365
+    price = black76(1000 * math.exp(.065 * tau), 1050, tau, risk["iv"], .065, "CALL")
+    assert price["price"] == pytest.approx(21, abs=1e-6)
+    assert 0 < float(risk["prob_called"]) < float(risk["delta"]) < .5
+    assert Decimal(risk["breakeven"]) == 980
+    assert Decimal(risk["downside_cushion_pct"]) == 2
+    assert risk["iv_price_basis"] == "mid"
+    assert covered_call_risk(1000, 20, 19, 1050, 30, 6)["iv_price_basis"] == "bid"
+    assert covered_call_risk(1000, 20, 22, 1050, 30, None)["reason"] == "risk_free_rate_unconfigured"
+    assert covered_call_risk(1000, 20, 22, 1050, 0, 6)["iv"] is None

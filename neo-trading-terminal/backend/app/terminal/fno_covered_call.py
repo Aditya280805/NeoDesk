@@ -1,4 +1,6 @@
 """Deterministic Covered Call calculations over saved NSE observations."""
+import math
+from app.terminal.quant_pricing import _cdf, black76, implied_volatility
 from collections import Counter, defaultdict
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation, localcontext
@@ -29,6 +31,40 @@ def covered_call_returns(spot, bid, strike, lot, days):
         }
 
 
+def covered_call_risk(spot, bid, ask, strike, days, rate_percent):
+    risk = dict.fromkeys(("iv", "delta", "prob_called", "iv_reason", "iv_price_basis",
+                          "breakeven", "downside_cushion_pct", "upside_to_strike_pct",
+                          "liquidity_score", "reason", "limitations"))
+    if days <= 0:
+        return dict(risk, reason="expiring_today")
+    spot, bid, ask, strike = map(_number, (spot, bid, ask, strike))
+    if not spot or not bid or not strike:
+        return dict(risk, reason="price_unavailable")
+    risk.update(breakeven=str(spot - bid), downside_cushion_pct=str(100 * bid / spot),
+                upside_to_strike_pct=str(100 * (strike - spot) / spot), iv_price_basis="bid",
+                limitations="No dividend adjustment. Probability is risk-neutral.")
+    premium = bid
+    if ask and ask >= bid:
+        premium = (ask + bid) / 2
+        risk["iv_price_basis"] = "mid"
+        risk["liquidity_score"] = str(100 * max(Decimal(0), 1 - (ask - bid) / bid / SPREAD_LIMIT))
+    if rate_percent is None:
+        return dict(risk, reason="risk_free_rate_unconfigured")
+    rate = float(rate_percent) / 100
+    tau = days / 365
+    forward = float(spot) * math.exp(rate * tau)
+    iv = implied_volatility(premium, forward, strike, tau, rate, "CALL")
+    if iv is None:
+        return dict(risk, iv_reason="no_iv_solution")
+    risk["iv"] = str(iv)
+    if iv == 0:
+        return dict(risk, reason="zero_volatility")
+    width = iv * math.sqrt(tau)
+    d2 = math.log(forward / float(strike)) / width - width / 2
+    greeks = black76(forward, strike, tau, iv, rate, "CALL")
+    return dict(risk, delta=str(greeks["delta_forward"]), prob_called=str(_cdf(d2)))
+
+
 def _fresh(row, cutoff, age):
     stamp = row.get("order_at")
     return stamp is not None and timedelta() <= cutoff - stamp <= age
@@ -42,7 +78,7 @@ def _analysis_quote(row):
                 exchange_timestamp=row['observed_at'].isoformat() if row.get('observed_at') else None)
 
 
-def covered_call_candidates(instruments, banned_symbols, cutoff, expiry_session_close, max_age):
+def covered_call_candidates(instruments, banned_symbols, cutoff, expiry_session_close, max_age, rate_percent=None):
     stocks = defaultdict(list)
     for row in instruments:
         if row["kind"] == "EQUITY" and row["segment"] == "nse_cm":
@@ -136,6 +172,8 @@ def covered_call_candidates(instruments, banned_symbols, cutoff, expiry_session_
         else:
             metrics.update(dict.fromkeys(("gross_premium_yield_pct", "annualized_yield_pct",
                                          "if_called_return_pct", "gross_premium_per_lot")))
+        metrics.update(covered_call_risk(spot, bid, ask, strike, days, rate_percent))
+        metrics.update(earnings_in_window=None, earnings_reason="no_corporate_calendar_source")
         exclusions.update(flags)
         coverage["flagged" if flags else "ranked"] += 1
         opportunities.append(dict(

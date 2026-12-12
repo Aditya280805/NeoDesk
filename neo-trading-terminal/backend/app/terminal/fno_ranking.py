@@ -14,7 +14,7 @@ from app.terminal.fno_strategy_store import fail_run, publish_run, start_run
 log = logging.getLogger(__name__)
 
 
-def run_covered_call(dsn, session_date, expiry_session_close, max_age):
+def run_covered_call(dsn, session_date, expiry_session_close, max_age, rate_percent=None):
     with connect(dsn) as db:
         if load_ban_report(db, session_date) is None:
             try:
@@ -37,7 +37,7 @@ def run_covered_call(dsn, session_date, expiry_session_close, max_age):
         try:
             banned_symbols = ban["banned_symbols"] if ban else None
             opportunities, coverage, exclusions = covered_call_candidates(
-                rows, banned_symbols, cutoff, expiry_session_close, max_age
+                rows, banned_symbols, cutoff, expiry_session_close, max_age, rate_percent
             )
             coverage["mwpl_evidence"] = ({
                 "source_url": ban["source_url"], "effective_session": ban["effective_session"].isoformat(),

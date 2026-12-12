@@ -83,13 +83,14 @@ def strategies(response: Response, reader: Reader):
 
 
 @router.get("/{key}/yields")
-def yields(response: Response, reader: Reader, key: str, run_id: UUID | None = None,
+def yields(request: Request, response: Response, reader: Reader, key: str, run_id: UUID | None = None,
            underlying: Annotated[str | None, Query(min_length=1, max_length=64, pattern=r'^[A-Za-z0-9_.&-]+$')] = None, expiry: date | None = None,
            include_flagged: bool = False, sort_by: ReturnSort = "gross_premium_yield_pct",
            offset: Annotated[int, Query(ge=0, le=1000000)] = 0, limit: Annotated[int, Query(ge=1, le=100)] = 50):
     def query():
         result = query_saved_rankings(
             reader.dsn, key, run_id=run_id, offset=offset, limit=limit,
+            rate_percent=getattr(getattr(request.app.state, "config", None), "options_risk_free_rate_percent", None),
             underlying=underlying.upper() if underlying else None, expiry=expiry,
             include_flagged=include_flagged, sort_by=sort_by,
         )

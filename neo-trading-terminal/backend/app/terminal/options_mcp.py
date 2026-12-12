@@ -129,10 +129,11 @@ class MCPConnection:
 
 
 class OptionsMCP:
-    def __init__(self, snapshots, port=8766, *, portfolio_service=None, ranking_dsn=None):
+    def __init__(self, snapshots, port=8766, *, portfolio_service=None, ranking_dsn=None, rate_percent=None):
         self.snapshots, self.port = snapshots, port
         self.portfolio_service = portfolio_service
         self.ranking_dsn = ranking_dsn
+        self.rate_percent = rate_percent
         self.capabilities = {}
         self.pending = {}
         self.server = None
@@ -169,7 +170,7 @@ class OptionsMCP:
             key = query.strategy_key
             options = query.model_dump(exclude={'strategy_key'})
             async with asyncio.timeout(remaining):
-                result = await self._work(capability, query_saved_rankings, self.ranking_dsn, key, **options)
+                result = await self._work(capability, query_saved_rankings, self.ranking_dsn, key, rate_percent=self.rate_percent, **options)
             if result is None:
                 raise ValueError('Strategy is unavailable.')
             return jsonable_encoder(result)

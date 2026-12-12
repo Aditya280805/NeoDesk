@@ -14,12 +14,12 @@ _recent = deque(maxlen=3)
 _lock = Lock()
 
 
-def snapshot(db, dsn, definition, now, market, run_id=None):
+def snapshot(db, dsn, definition, now, market, run_id=None, rate_percent=None):
     with _lock:
         if definition["strategy_key"] != "covered_call":
             return None
         for source, created, run in reversed(_recent):
-            if source == dsn and (run["id"] == run_id or (run_id is None and monotonic() - created < 60)):
+            if source == dsn and (run["id"] == run_id or (run_id is None and run.get("rate_percent") == rate_percent and monotonic() - created < 60)):
                 return run
         if run_id:
             return None
@@ -44,13 +44,13 @@ def snapshot(db, dsn, definition, now, market, run_id=None):
                 close = reported_close
         candidates, coverage, exclusions = covered_call_candidates(
             rows, ban["banned_symbols"] if ban else None, now, close,
-            timedelta(seconds=market["freshness_seconds"]))
+            timedelta(seconds=market["freshness_seconds"]), rate_percent)
         coverage["mwpl_evidence"] = {k: ban[k] for k in ("source_url", "effective_session", "retrieved_at", "content_sha256")} if ban else None
         for row in candidates:
             row.update(id=str(uuid4()), expiry=row["expiry"].isoformat())
             for leg in row["legs"]:
                 leg["quantity"] = str(leg["quantity"])
-        run = dict(id=uuid4(), strategy_key="covered_call", calculator_version=definition["calculator_version"],
+        run = dict(rate_percent=rate_percent, id=uuid4(), strategy_key="covered_call", calculator_version=definition["calculator_version"],
                    input_cutoff=input_cutoff, started_at=calculated_at, completed_at=datetime.now(calculated_at.tzinfo), status="COMPLETED",
                    source="kotak-postgresql", coverage=coverage, exclusion_counts=exclusions, opportunities=candidates)
         _recent.append((dsn, monotonic(), run))

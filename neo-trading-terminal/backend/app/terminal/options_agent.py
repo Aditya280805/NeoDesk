@@ -52,6 +52,7 @@ class OptionsAgent:
             from app.terminal.nse_eod_options import NseEodOptions
             archive = NseEodOptions(getattr(config, "options_nse_eod_archive_dir", None))
         self.mcp = OptionsMCP(SnapshotService(market, eod_archive=archive), config.options_mcp_port, portfolio_service=portfolio_service,
+                              rate_percent=getattr(config, "options_risk_free_rate_percent", None),
                               ranking_dsn=ranking_db.get_secret_value() if ranking_db else None)
         self.ollama_health = None
         self.analytics_capture = None
