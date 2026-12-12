@@ -3,8 +3,10 @@ import json
 from uuid import UUID
 from app.terminal.agent_scope import PortfolioChatRequest, PortfolioSnapshotRequest
 
-from fastapi import APIRouter, Request, HTTPException
+from fastapi import APIRouter, Request, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, StringConstraints
+from typing import Annotated
 
 from app.terminal.options_agent import ChatRequest, OptionsContext
 from app.terminal.unified_chat import UnifiedChatRequest, dispatch_unified
@@ -21,6 +23,41 @@ def get_user_id(request):
 options_agent_router = APIRouter(prefix='/api/options-agent')
 from .analytics_imports import router as analytics_imports_router
 options_agent_router.include_router(analytics_imports_router)
+
+
+class ChatSessionTitle(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+@options_agent_router.get('/chat-sessions')
+def chat_sessions(request: Request, limit: int = Query(50, ge=1, le=100),
+                  before: str | None = Query(None, max_length=40), q: str | None = Query(None, max_length=200)):
+    return request.app.state.options_agent.chat_sessions.list(
+        get_user_id(request), limit=limit, before=before, query=q,
+    )
+
+
+@options_agent_router.get('/chat-sessions/{session_id}')
+def get_chat_session(request: Request, session_id: UUID):
+    session = request.app.state.options_agent.chat_sessions.get(get_user_id(request), session_id)
+    if session is None:
+        raise HTTPException(404, 'Chat session not found.')
+    return session
+
+
+@options_agent_router.patch('/chat-sessions/{session_id}')
+def rename_chat_session(request: Request, session_id: UUID, body: ChatSessionTitle):
+    if not request.app.state.options_agent.chat_sessions.rename(get_user_id(request), session_id, body.title):
+        raise HTTPException(404, 'Chat session not found.')
+    return {'id': str(session_id), 'title': body.title}
+
+
+@options_agent_router.delete('/chat-sessions/{session_id}', status_code=204)
+def delete_chat_session(request: Request, session_id: UUID):
+    if not request.app.state.options_agent.chat_sessions.soft_delete(get_user_id(request), session_id):
+        raise HTTPException(404, 'Chat session not found.')
+    return Response(status_code=204)
 
 
 @options_agent_router.post('/covered-call-rankings/chat')

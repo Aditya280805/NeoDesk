@@ -17,6 +17,7 @@ from app.terminal.agent_scope import PortfolioChatRequest, AgentAnswer, ReportAn
 from app.terminal.options_report_context import REPORT_KINDS, load_report, bounded_report
 from app.terminal.options_snapshot import ChatRequest, OptionsContext, SnapshotService, normalize_snapshot
 from app.terminal.options_mcp import OptionsMCP, TOOL_VERSION
+from app.terminal.chat_sessions import ChatSessionStore
 from app.terminal.portfolio_risk_store import RiskStoreBusyError
 from app.terminal.portfolio_risk_diagnostics import risk_diagnostics
 from app.terminal.options_model import build_model, check_ollama_health, close_agent_model, options_run, provider_failure, provider_settings
@@ -79,6 +80,7 @@ class OptionsAgent:
                     status TEXT NOT NULL, created_at TEXT NOT NULL, detail TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS option_agent_runs_owner ON option_agent_runs(user_id, id);
             ''')
+        self.chat_sessions = ChatSessionStore(store)
 
     async def check_llm_health(self, *, http_client=None, timeout: float = 3.0):
         health = await check_ollama_health(self.config, http_client=http_client, timeout=timeout)

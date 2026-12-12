@@ -29,6 +29,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(120000),
   })
+  if (response.status === 204) return undefined as T
   const data = await response.json().catch(() => {
     throw new Error(`Unexpected server response (${response.status}). Please retry.`)
   })
