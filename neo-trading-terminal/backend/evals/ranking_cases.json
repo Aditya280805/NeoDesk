@@ -174,5 +174,19 @@
     "market_mode": {"regime": "LOW_VOL_RANGE", "label": "Sideways, calm", "vol_source": "india_vix",
                     "as_of": "2026-11-23", "validated": false, "fit": null},
     "answer_patterns": ["^Market mode", "Sideways, calm", "India VIX", "Strategy fit is not yet validated"]
+  },
+  {
+    "id": "collar-returns",
+    "question": "Rank collars on ALPHA with expiry 2026-12-23 and max loss 4%",
+    "filters": {},
+    "expected": {"strategy_key": "collar", "sort_by": "annualized_net_yield", "max_loss_pct": "4", "expiry": "2026-12-23"},
+    "answer_patterns": ["ALPHA", "950 put", "12.17%", "expiry floor -4.00%", "expiry cap 6.00%"]
+  },
+  {
+    "id": "collar-loss-and-stale",
+    "question": "Rank collars with loss under 3.9%",
+    "filters": {"include_flagged": true},
+    "expected": {"strategy_key": "collar", "max_loss_pct": "3.9"},
+    "answer_patterns": ["max loss pct 1", "No eligible collars"]
   }
 ]

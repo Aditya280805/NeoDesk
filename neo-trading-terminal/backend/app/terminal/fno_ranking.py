@@ -33,7 +33,7 @@ def run_covered_call(dsn, session_date, expiry_session_close, max_age, rate_perc
                 SELECT i.*, q.order_at, q.observed_at, q.payload, q.source AS quote_source
                 FROM fno.instruments i LEFT JOIN fno.quotes_latest q
                   ON q.instrument_id=i.id AND q.order_at <= %s
-                WHERE i.active AND (i.kind='EQUITY' OR i.option_type='CE')
+                WHERE i.active AND (i.kind='EQUITY' OR i.option_type IN ('CE','PE'))
                 """, (cutoff,)).fetchall()
         run_id = start_run(db, "covered_call", cutoff, "kotak-postgresql")
         try:

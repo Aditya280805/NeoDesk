@@ -289,7 +289,10 @@ Ask something like "Backtest 2% OTM covered calls on RELIANCE over the last 3 ye
 **NSE daily archive.** With `NSE_ARCHIVE_DSN` set (read-only `neodesk_reader` on the local archive), drafts can use
 any of the archive's ~300 stocks when no imported dataset covers them. `nse_archive_history.py` turns daily closes into
 quotes with bid = ask = close, so runs use `assume_unlimited_depth` and are reported as low confidence. Collars are
-refused (the archive has no puts). Prices are not adjusted for splits or bonuses, and lot sizes are missing before
+refused by the automatic historical draft resolver. To add stock-put closes to the local archive, set
+`NSE_ARCHIVE_WRITE_DSN` for the archive owner and run `python -m app.terminal.nse_archive_puts path/to/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip`
+from `backend`. The importer reads local bhavcopies, and the history adapter includes the resulting put contracts.
+Prices are not adjusted for splits or bonuses, and lot sizes are missing before
 8 July 2024, so by default a draft starts after the later of the two; an explicit earlier start gets a warning.
 Run goes through `POST /api/options-platform/strategy-drafts/run`: the server re-resolves the draft, refuses with 409
 if the schedule no longer matches what was reviewed, saves a trimmed snapshot (only the contracts used) to the

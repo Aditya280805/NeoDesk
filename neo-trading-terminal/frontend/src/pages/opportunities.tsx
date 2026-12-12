@@ -18,11 +18,11 @@ export default function Opportunities() {
     <header><h1>Opportunities</h1></header>
     <MarketModeBanner />
     <nav aria-label="Opportunities" className="finder-tabs">
-      {tabs.map(name => <button key={name} disabled={name === 'Collars'} aria-pressed={name === tab}
-        onClick={() => setTab(name)}>{name}{name === 'Collars' && ' · soon'}</button>)}
+      {tabs.map(name => <button key={name} aria-pressed={name === tab}
+        onClick={() => setTab(name)}>{name}</button>)}
     </nav>
     {tab === 'My short calls' ? <section className="panel padded"><PositionView strategy="covered_call" /></section>
-      : <CoveredCalls key={tab} owned={owned} />}
+      : <CoveredCalls key={tab} owned={owned} collar={tab === 'Collars'} />}
     {owned && live && <HoldingFitPanel />}
   </section>
 }

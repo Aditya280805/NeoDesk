@@ -34,16 +34,16 @@ export type Candidate = {
 }
 export type Ranking = {
   id: string; input_cutoff: string; total: number; source: string; calculator_version: string
-  coverage: { ranked: number; blocked?: number; flagged: number; soft_flagged?: number
-    universe?: { symbols_covered: number | null; contracts_covered: number | null; observed_calls: number } }
+  coverage: { call_candidates?: number; call_exclusion_counts?: Record<string, number>; candidates?: number; ranked: number; blocked?: number; flagged: number; soft_flagged?: number
+    universe?: { symbols_covered: number | null; contracts_covered: number | null; observed_calls: number; puts_covered?: number } }
   exclusion_counts: Record<string, number>; filter_exclusions: Record<string, number>
   opportunities: Candidate[]
 }
 export type Result = { run: Ranking | null; ranking_state: string
   metric_definitions: Record<string, { label: string; formula: string }> }
 
-export function rankingQuery(f: Filters, owned: boolean, offset: number, run: string) {
-  const q = new URLSearchParams({ limit: String(pageSize), offset: String(offset), sort_by: f.sort,
+export function rankingQuery(f: Filters, owned: boolean, offset: number, run: string, maxLoss?: string) {
+  const q = new URLSearchParams({ limit: String(pageSize), offset: String(offset), sort_by: maxLoss === undefined ? f.sort : 'annualized_net_yield',
     min_days: '7', holdings_only: String(owned), include_flagged: String(f.blocked) })
   if (run) q.set('run_id', run)
   if (f.stock.trim()) q.set('underlying', f.stock.trim())
@@ -52,6 +52,7 @@ export function rankingQuery(f: Filters, owned: boolean, offset: number, run: st
   if (f.cushion) q.set('min_cushion_pct', f.cushion)
   if (f.probability) q.set('max_prob_called', String(Number(f.probability) / 100))
   if (f.liquid) q.set('min_liquidity', '50')
+  if (maxLoss) q.set('max_loss_pct', maxLoss)
   return q.toString()
 }
 

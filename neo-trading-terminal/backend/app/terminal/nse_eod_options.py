@@ -27,12 +27,10 @@ def archive_name(session):
     return f'BhavCopy_NSE_FO_0_0_0_{session:%Y%m%d}_F_0000.csv'
 
 
-def closing_snapshot(payload, session, context, *, deadline=None, imported=False):
+def archive_rows(payload, session, *, deadline=None):
     if len(payload) > MAX_ZIP_BYTES:
         raise ValueError('F&O archive is too large')
     expected = archive_name(session)
-    expiry = context.expiry and date.fromisoformat(expiry_identity(context.expiry))
-    rows_by_expiry = {}
     with ZipFile(BytesIO(payload)) as archive:
         matches = [entry for entry in archive.infolist() if entry.filename == expected]
         if len(matches) != 1 or matches[0].file_size > MAX_CSV_BYTES:
@@ -46,31 +44,38 @@ def closing_snapshot(payload, session, context, *, deadline=None, imported=False
             for index, row in enumerate(reader):
                 if index % 1024 == 0 and deadline is not None and monotonic() >= deadline:
                     raise TimeoutError('Archive read timed out')
-                if row['TckrSymb'] != context.underlying or row['FinInstrmTp'] not in ('IDO', 'STO'):
-                    continue
-                if (row.get('TradDt') or row['BizDt']) != session.isoformat():
-                    raise ValueError('F&O archive date mismatch')
-                if row['OptnTp'] not in ('CE', 'PE'):
-                    raise ValueError('Invalid option side in archive')
-                contract_expiry = date.fromisoformat(row.get('FininstrmActlXpryDt') or row['XpryDt'])
-                if contract_expiry <= session or (expiry and contract_expiry != expiry):
-                    continue
-                strike = number(row['StrkPric'], required=True)
-                lot = number(row['NewBrdLotQty'])
-                oi = number(row['OpnIntrst'])
-                volume = number(row['TtlTradgVol'])
-                side = 'CALL' if row['OptnTp'] == 'CE' else 'PUT'
-                rows = rows_by_expiry.setdefault(contract_expiry, {})
-                key = (strike, side)
-                if key in rows:
-                    raise ValueError('Duplicate option contract in archive')
-                close = number(row['ClsPric'])
-                rows[key] = ({
-                    'side': side, 'strike': strike, 'close_price': close,
-                    'symbol': f'{context.underlying} {contract_expiry} {strike:g} {row["OptnTp"]}',
-                    'ltp': None, 'volume': volume,
-                    'open_interest': oi / lot if oi is not None and lot else None,
-                }, lot)
+                yield row
+
+
+def closing_snapshot(payload, session, context, *, deadline=None, imported=False):
+    expiry = context.expiry and date.fromisoformat(expiry_identity(context.expiry))
+    rows_by_expiry = {}
+    for row in archive_rows(payload, session, deadline=deadline):
+        if row['TckrSymb'] != context.underlying or row['FinInstrmTp'] not in ('IDO', 'STO'):
+            continue
+        if (row.get('TradDt') or row['BizDt']) != session.isoformat():
+            raise ValueError('F&O archive date mismatch')
+        if row['OptnTp'] not in ('CE', 'PE'):
+            raise ValueError('Invalid option side in archive')
+        contract_expiry = date.fromisoformat(row.get('FininstrmActlXpryDt') or row['XpryDt'])
+        if contract_expiry <= session or (expiry and contract_expiry != expiry):
+            continue
+        strike = number(row['StrkPric'], required=True)
+        lot = number(row['NewBrdLotQty'])
+        oi = number(row['OpnIntrst'])
+        volume = number(row['TtlTradgVol'])
+        side = 'CALL' if row['OptnTp'] == 'CE' else 'PUT'
+        rows = rows_by_expiry.setdefault(contract_expiry, {})
+        key = (strike, side)
+        if key in rows:
+            raise ValueError('Duplicate option contract in archive')
+        close = number(row['ClsPric'])
+        rows[key] = ({
+            'side': side, 'strike': strike, 'close_price': close,
+            'symbol': f'{context.underlying} {contract_expiry} {strike:g} {row["OptnTp"]}',
+            'ltp': None, 'volume': volume,
+            'open_interest': oi / lot if oi is not None and lot else None,
+        }, lot)
 
     if not rows_by_expiry:
         return None
@@ -83,7 +88,7 @@ def closing_snapshot(payload, session, context, *, deadline=None, imported=False
     rows = sorted(ranked[:MAX_ROWS], key=lambda row: (row['strike'], row['side']))
     return {
         'snapshot_id': str(uuid4()), 'source': 'nse_eod',
-        'source_url': None if imported else ARCHIVE + expected + '.zip',
+        'source_url': None if imported else ARCHIVE + archive_name(session) + '.zip',
         'source_provenance': 'operator_supplied_archive' if imported else 'official_https_fetch',
         'source_checksum': hashlib.sha256(payload).hexdigest(),
         'session_date': session.isoformat(), 'retrieved_at': datetime.now(UTC).isoformat(),

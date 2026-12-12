@@ -72,3 +72,10 @@ test('banner shows evidence and withholds strategy suggestions for unvalidated m
   observation = null
   assert.match(render(), /Not available/)
 })
+
+test('collars rank by net yield and preserve a zero maximum loss filter', () => {
+  const params = new URLSearchParams(lib.rankingQuery(lib.defaults, false, 0, '', '0'))
+  assert.equal(params.get('sort_by'), 'annualized_net_yield')
+  assert.equal(params.get('max_loss_pct'), '0')
+  assert.equal(new URLSearchParams(lib.rankingQuery(lib.defaults, false, 0, '')).get('max_loss_pct'), null)
+})

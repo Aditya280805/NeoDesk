@@ -137,6 +137,58 @@ def test_rankings_agent_uses_one_scoped_mcp_query_and_matches_dashboard(monkeypa
                                             json={**filters, "run_id": str(uuid4()), "message": "highest yield"})
                 assert "No completed Covered Call ranking" in missing.json()["answer"]
 
+                # Seed saved live evidence after the completed-run assertions above.
+                from psycopg.types.json import Jsonb
+
+                expiry = now.date() + timedelta(days=21)
+                quotes = [
+                    (suffix, {"ltp": "1000"}),
+                    (suffix + "-CE", {"bid": "20", "ask": "22", "bid_quantity": "1", "depth_quantity_unit": "lots"}),
+                    (suffix + "-PE", {"bid": "9", "ask": "10", "ask_quantity": "1", "depth_quantity_unit": "lots"}),
+                ]
+                with connect(DSN) as db:
+                    for side, strike in [("CE", 1050), ("PE", 950)]:
+                        token = suffix + "-" + side
+                        db.execute("""
+                            INSERT INTO fno.instruments
+                            (id, token, segment, underlying, symbol, kind, instrument_type, expiry, strike, option_type, lot_size)
+                            VALUES (%s, %s, 'nse_fo', %s, %s, 'OPTION', 'OPTSTK', %s, %s, %s, 100)
+                        """, (token, token, stock, stock, expiry, strike, side))
+                    for token, payload in quotes:
+                        db.execute("""
+                            INSERT INTO fno.quotes_latest (instrument_id, source, observed_at, received_at, order_at, payload)
+                            VALUES (%s, 'test', %s, %s, %s, %s)
+                        """, (token, now, now, now, Jsonb(payload)))
+                monkeypatch.setattr("app.terminal.fno_live_rankings.load_ban_report", lambda db, day: {
+                    "banned_symbols": [], "source_url": "fixture", "effective_session": day,
+                    "retrieved_at": now, "content_sha256": "fixture",
+                })
+                collar_chat = await client.post(CHAT, headers=auth, json={
+                    "message": f"Rank collars on {stock} with expiry {expiry} and max loss 4%",
+                })
+                assert collar_chat.status_code == 200, collar_chat.text
+                evidence = collar_chat.json()
+                collar_dash = await client.get(DASH.replace("/covered_call/", "/collar/"), headers=auth, params={
+                    "underlying": stock, "expiry": str(expiry), "max_loss_pct": "4", "limit": 10,
+                    "run_id": evidence["run"]["id"],
+                })
+                assert collar_dash.status_code == 200, collar_dash.text
+                assert evidence["run"] == collar_dash.json()["run"]
+                collar, = evidence["run"]["opportunities"]
+                assert collar["metrics"]["put_contract_id"] == suffix + "-PE"
+                assert "expiry floor -4.00%" in evidence["answer"]
+                assert reads[-1]["max_loss_pct"] == 4
+                from app.terminal.fno_ranking_answer import assert_numbers_grounded
+                assert not assert_numbers_grounded(evidence["answer"], evidence)
+
+            collar_query = RankingQuery(strategy_key="collar", underlying=stock)
+            async with agent.mcp.connection(7, None, "ranking", scope="ranking",
+                                            ranking_query=collar_query) as connection:
+                args = collar_query.model_dump(mode="json", exclude_none=True, exclude={"sort_by"})
+                assert list(connection.tools.functions) == [RANKING_TOOL]
+                result = await connection.tools.session.call_tool(RANKING_TOOL, args, raise_on_error=False)
+                assert not result.is_error and connection.capability.calls == 1
+
             bound = RankingQuery(underlying=stock, run_id=run)
             async with agent.mcp.connection(7, None, "ranking", scope="ranking", ranking_query=bound) as connection:
                 assert list(connection.tools.functions) == [RANKING_TOOL]

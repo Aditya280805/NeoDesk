@@ -1,9 +1,10 @@
 ﻿"""Read-only adapter: the local NSE daily archive (nse_daily_history) as an options-history.1 dataset.
 
-The archive has daily closes for stocks and stock calls, plus settlement prices; no puts and no bid/ask.
+The archive has daily closes for stocks and stock calls, plus settlement prices and optional puts; no bid/ask.
 So each daily close becomes a zero-width quote (bid = ask = close) at 15:30 IST with no depth, every
 backtest runs with fill_policy='assume_unlimited_depth' (the engine marks that low confidence), and an
-expiry settles physically at the stock's close on expiry day. Strikes are limited to a band around
+expiry settles physically at the stock's close on expiry day. Optional put history uses the same
+(symbol, day, expiry, strike, close, lot) columns as calls. Strikes are limited to a band around
 that day's stock close to keep a 5-year dataset small enough to resolve in memory.
 """
 import hashlib
@@ -81,13 +82,21 @@ class NseArchive:
                       AND c.strike BETWEEN s.close * %s AND s.close * %s
                     ORDER BY c.expiry, c.strike, c.day''',
                 [*args, 1 - STRIKE_BAND, 1 + STRIKE_BAND]).fetchall()
-            expiries = sorted({r[1] for r in calls})
+            puts = []
+            if c.execute("SELECT to_regclass('nse_daily_history.puts')").fetchone()[0]:
+                puts = c.execute(
+                    f"""SELECT p.day, p.expiry, p.strike, p.close, p.lot FROM nse_daily_history.puts p
+                        JOIN nse_daily_history.stocks s ON s.day = p.day AND s.symbol = p.symbol
+                        WHERE {' AND '.join('p.' + part for part in where.split(' AND '))}
+                          AND p.close > 0 AND p.strike BETWEEN s.close * %s AND s.close
+                        ORDER BY p.expiry, p.strike, p.day""", [*args, 1 - STRIKE_BAND]).fetchall()
+            expiries = sorted({r[1] for r in (*calls, *puts)})
             settle = dict(c.execute('SELECT day, close FROM nse_daily_history.stocks WHERE symbol = %s AND day = ANY(%s) AND close IS NOT NULL',
                                     [symbol, expiries]).fetchall()) if expiries else {}
-        return build_dataset(symbol, stocks, calls, settle)
+        return build_dataset(symbol, stocks, calls, settle, puts=puts)
 
 
-def build_dataset(symbol, stocks, calls, settle):
+def build_dataset(symbol, stocks, calls, settle, *, puts=()):
     """stocks: [(day, close)], calls: [(day, expiry, strike, close, lot)], settle: {expiry_day: stock_close}."""
     stock_id = symbol  # the resolver looks the stock up by its plain NSE symbol
     first = _close_stamp(stocks[0][0])
@@ -112,12 +121,15 @@ def build_dataset(symbol, stocks, calls, settle):
     for day, close in stocks:
         quote(stock_id, day, close)
     seen = {}
-    for day, expiry, strike, close, lot in calls:
-        id = f'{stock_id}:{expiry.isoformat()}:C{_text(strike)}'
-        if id not in seen:
-            seen[id] = (expiry, strike)
-            contract(id, 'call', lot or 1, _close_stamp(day), expiry, strike)
-        quote(id, day, close)
+    for kind, prefix, observations in (('call', 'C', calls), ('put', 'P', puts)):
+        for day, expiry, strike, close, lot in observations:
+            if kind == 'put' and (lot is None or lot <= 0):
+                continue
+            id = f'{stock_id}:{expiry.isoformat()}:{prefix}{_text(strike)}'
+            if id not in seen:
+                seen[id] = (expiry, strike)
+                contract(id, kind, lot or 1, _close_stamp(day), expiry, strike)
+            quote(id, day, close)
     for id, (expiry, _strike) in seen.items():
         if expiry in settle:
             at = _close_stamp(expiry)

@@ -85,14 +85,19 @@ def strategies(response: Response, reader: Reader):
 @router.get("/{key}/yields")
 async def yields(request: Request, response: Response, reader: Reader, key: str, run_id: UUID | None = None,
            underlying: Annotated[str | None, Query(min_length=1, max_length=64, pattern=r'^[A-Za-z0-9_.&-]+$')] = None, expiry: date | None = None,
-           include_flagged: bool = False, sort_by: ReturnSort = "annualized_yield_pct",
+           include_flagged: bool = False, sort_by: ReturnSort | None = None,
            min_days: Annotated[int, Query(ge=0, le=365)] = 7,
            max_days: Annotated[int | None, Query(ge=1, le=365)] = None,
+           max_loss_pct: Annotated[Decimal | None, Query(ge=0)] = None,
            min_cushion_pct: Annotated[Decimal | None, Query(ge=0, le=100)] = None,
            max_prob_called: Annotated[Decimal | None, Query(ge=0, le=1)] = None,
            min_liquidity: Annotated[int | None, Query(ge=0, le=100)] = None,
            holdings_only: bool = False,
            offset: Annotated[int, Query(ge=0, le=1000000)] = 0, limit: Annotated[int, Query(ge=1, le=100)] = 50):
+    if key == "collar" and sort_by not in {None, "annualized_net_yield"}:
+        raise HTTPException(422, "Collars rank by annualized net yield.")
+    if key == "covered_call" and (sort_by == "annualized_net_yield" or max_loss_pct is not None):
+        raise HTTPException(422, "Collar metrics require the collar strategy.")
     holdings = None
     if holdings_only:
         from app.terminal.fno_positions import ranking_holdings
@@ -104,7 +109,7 @@ async def yields(request: Request, response: Response, reader: Reader, key: str,
             rate_percent=getattr(getattr(request.app.state, "config", None), "options_risk_free_rate_percent", None),
             underlying=underlying.upper() if underlying else None, expiry=expiry,
             include_flagged=include_flagged, sort_by=sort_by, holdings=holdings,
-            min_days=min_days, max_days=max_days, min_cushion_pct=min_cushion_pct,
+            min_days=min_days, max_days=max_days, min_cushion_pct=min_cushion_pct, max_loss_pct=max_loss_pct,
             max_prob_called=max_prob_called, min_liquidity=min_liquidity, holdings_only=holdings_only,
         )
         if result is None:
@@ -112,7 +117,7 @@ async def yields(request: Request, response: Response, reader: Reader, key: str,
         if run_id and not result["run"]:
             raise HTTPException(404, "Completed strategy run is unavailable.")
         modes = getattr(request.app.state, "market_modes", None)
-        if modes and key == "covered_call" and result["run"]:
+        if modes and key in {"covered_call", "collar"} and result["run"]:
             modes.annotate_page(get_user_id(request), result["run"]["opportunities"])
         return result
     return await run_in_threadpool(read, response, query)

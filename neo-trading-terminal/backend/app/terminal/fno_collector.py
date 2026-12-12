@@ -140,7 +140,7 @@ def rest_quotes(client, batch, quantity_unit=None):
             continue
         identifier = ids.get((row.get("exchange"), str(row.get("exchange_token"))))
         payload = rest_payload(row)
-        if quantity_unit and "bid_quantity" in payload:
+        if quantity_unit and payload.keys() & {"bid_quantity", "ask_quantity"}:
             payload["depth_quantity_unit"] = quantity_unit
         if identifier and payload.keys() & {"ltp", "bid", "ask"}:
             quotes[identifier] = dict(instrument_id=identifier, source="rest", observed_at=None,
@@ -166,7 +166,8 @@ def report(rows, selected, quotes, now, max_age=FRESHNESS):
         quote = quotes.get(row["id"])
         if quote:
             ages.append(round((now - (quote["observed_at"] or quote["order_at"])).total_seconds(), 1))
-        if row["option_type"] != "CE" or row["underlying"] not in cash:
+        side = row["option_type"]
+        if side not in {"CE", "PE"} or row["underlying"] not in cash:
             continue
         stock = cash[row["underlying"]]
         spot = number(stock["payload"].get("ltp"), positive=True) if stock else None
@@ -174,14 +175,14 @@ def report(rows, selected, quotes, now, max_age=FRESHNESS):
             if scope == "priority" and row["id"] not in selected:
                 continue
             if spot is None or not fresh(stock, now, max_age):
-                counts["calls_with_unknown_spot"] += 1
-            elif row["strike"] >= spot:
-                counts["eligible_calls"] += 1
+                counts["calls_with_unknown_spot" if side == "CE" else "puts_with_unknown_spot"] += 1
+            elif (side == "CE" and row["strike"] >= spot) or (side == "PE" and row["strike"] <= spot):
+                counts["eligible_calls" if side == "CE" else "eligible_puts"] += 1
                 if fresh(quote, now, max_age):
                     bid = number(quote["payload"].get("bid"), positive=True)
                     ask = number(quote["payload"].get("ask"), positive=True)
                     if bid is not None and ask is not None and ask >= bid:
-                        counts["fresh_two_sided"] += 1
+                        counts["fresh_two_sided" if side == "CE" else "fresh_two_sided_puts"] += 1
     ages.sort()
     last = max((q["received_at"] for q in quotes.values()), default=None)
     return dict(contracts=len(rows), equities=len(cash), stream_allocated=len(selected),
@@ -269,7 +270,7 @@ class Collector:
         payload = quote_payload(message.last_traded_price, message.volume_traded_today,
                                 message.open_interest, {"buy": [x.model_dump() for x in message.buy],
                                                        "sell": [x.model_dump() for x in message.sell]})
-        if self.stream_quantity_unit and "bid_quantity" in payload:
+        if self.stream_quantity_unit and payload.keys() & {"bid_quantity", "ask_quantity"}:
             payload["depth_quantity_unit"] = self.stream_quantity_unit
         if payload.keys() & {"ltp", "bid", "ask"}:
             order_at = observed

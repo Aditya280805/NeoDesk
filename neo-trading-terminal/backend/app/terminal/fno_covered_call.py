@@ -204,10 +204,13 @@ def covered_call_candidates(instruments, banned_symbols, cutoff, expiry_session_
         spots = {symbol: _number((items[0].get("payload") or {}).get("ltp"))
                  for symbol, items in stocks.items() if len(items) == 1 and _fresh(items[0], cutoff, max_age)}
         valid_calls = {row["metrics"]["call_contract_id"] for row in opportunities}
-        stream_inputs = [row for row in instruments if row["kind"] == "EQUITY" or row["id"] in valid_calls]
+        stream_inputs = [row for row in instruments if row["kind"] == "EQUITY"
+                         or row.get("option_type") == "PE" or row["id"] in valid_calls]
         selected, _ = stream_plan(stream_inputs, spots, stream_budget)
         ids = {item["id"] for item in selected}
         priority = [row for row in observed if row["metrics"]["call_contract_id"] in ids]
+        universe["puts_covered"] = sum(item.get("option_type") == "PE" and bool(item.get("order_at"))
+                                       for item in selected)
         universe.update(symbols_covered=len({row["underlying"] for row in priority}),
                         contracts_covered=len(priority))
     else:

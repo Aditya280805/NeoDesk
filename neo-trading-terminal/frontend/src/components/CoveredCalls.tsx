@@ -33,13 +33,15 @@ function time(value: string | number | null | undefined) {
 const text = (value: string | number | null | undefined) => value ?? '—'
 const label = (value: string) => value.replaceAll('_', ' ')
 
-export default function CoveredCalls({ owned }: { owned: boolean }) {
+export default function CoveredCalls({ owned, collar = false }: { owned: boolean; collar?: boolean }) {
+  const [maxLoss, setMaxLoss] = useState('')
+  const title = collar ? 'Collars' : 'Covered calls'
   const [filters, setFilters] = useState(defaults)
   const [selected, setSelected] = useState<Selection>()
   const [page, setPage] = useState({ offset: 0, run: '', refresh: 0 })
   const [data, setData] = useState<Result & { query: string }>()
   const [error, setError] = useState<{ query: string; message: string }>()
-  const queryString = rankingQuery(filters, owned, page.offset, page.run)
+  const queryString = rankingQuery(filters, owned, page.offset, page.run, collar ? maxLoss : undefined)
   const requestKey = `${queryString}:${page.refresh}`
   const run = data?.query === requestKey ? data.run : undefined
   useEffect(() => {
@@ -49,7 +51,7 @@ export default function CoveredCalls({ owned }: { owned: boolean }) {
     const load = () => {
       if (pending) return
       pending = true
-      requests.request(`${path}/covered_call/yields?${queryString}`).then(result => {
+      requests.request(`${path}/${collar ? 'collar' : 'covered_call'}/yields?${queryString}`).then(result => {
         if (current) {
           setData({ ...result as Result, query: requestKey })
           setError(undefined)
@@ -62,7 +64,7 @@ export default function CoveredCalls({ owned }: { owned: boolean }) {
       if (document.visibilityState === 'visible') load()
     }, 15_000)
     return () => { current = false; clearTimeout(timer); clearInterval(poll); requests.invalidate() }
-  }, [page.run, queryString, requestKey, owned])
+  }, [page.run, queryString, requestKey, owned, collar])
 
   function filter(values: Partial<Filters>) {
     setFilters(previous => ({ ...previous, ...values }))
@@ -74,10 +76,10 @@ export default function CoveredCalls({ owned }: { owned: boolean }) {
   const extra = !['annualized_yield_pct', 'downside_cushion_pct', 'prob_called'].includes(filters.sort)
   return <section className="panel finder-panel">
     <div className="finder-controls">
-      <h2>Covered calls</h2>
-      <label>Rank by <select value={filters.sort} onChange={e => filter({ sort: e.target.value as Sort })}>
+      <h2>{title}</h2>
+      {!collar && <label>Rank by <select value={filters.sort} onChange={e => filter({ sort: e.target.value as Sort })}>
         {Object.entries(sorts).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-      </select></label>
+      </select></label>}
       <button onClick={() => setPage({ offset: 0, run: '', refresh: page.refresh + 1 })}>
         {page.run ? 'Show latest ranking' : 'Refresh'}</button>
     </div>
@@ -88,16 +90,18 @@ export default function CoveredCalls({ owned }: { owned: boolean }) {
         {[7, 14, 30, 45, 60].map(n => <option key={n} value={n}>{n === 7 ? '7 days' : '7–' + n + ' days'}</option>)}
       </select></label>
       <label>Exact expiry<input type="date" value={filters.expiry} onChange={e => filter({ expiry: e.target.value })} /></label>
+      {collar ? <label>Max loss at expiry %<input type="number" min="0" step="any" placeholder="Any"
+        value={maxLoss} onChange={e => { setMaxLoss(e.target.value); filter({}) }} /></label> : <>
       <label>Min cushion %<input type="number" min="0" max="100" step="any" placeholder="Any"
         value={filters.cushion} onChange={e => filter({ cushion: e.target.value })} /></label>
       <label>Max called %<input type="number" min="0" max="100" step="any" placeholder="Any"
         value={filters.probability} onChange={e => filter({ probability: e.target.value })} /></label>
-      <label><input type="checkbox" checked={filters.liquid} onChange={e => filter({ liquid: e.target.checked })} /> Liquid only (≥50)</label>
+      <label><input type="checkbox" checked={filters.liquid} onChange={e => filter({ liquid: e.target.checked })} /> Liquid only (≥50)</label></>}
       <label><input type="checkbox" checked={filters.blocked} onChange={e => filter({ blocked: e.target.checked })} /> Show blocked</label>
-      <button className="text-link" onClick={() => filter(defaults)}>Reset</button>
+      <button className="text-link" onClick={() => { filter(defaults); setMaxLoss('') }}>Reset</button>
     </div>
     {failed && <p role="alert">{error.message}{run && ' · Showing the last successful response.'}</p>}
-    {!failed && run === undefined && <p role="status">Loading covered calls…</p>}
+    {!failed && run === undefined && <p role="status">Loading {title.toLowerCase()}…</p>}
     {run === null && <p>No ranking yet. The collector runs during market hours.</p>}
     {run && data && <>
       <div className="finder-status" role="status">
@@ -107,32 +111,35 @@ export default function CoveredCalls({ owned }: { owned: boolean }) {
       </div>
       {!run.opportunities.length ? <p>{run.filter_exclusions?.coverage_unknown
         ? 'Share coverage is unavailable. Check your broker connection and refresh.'
-        : 'No calls match these filters.'}</p> : <div className="table-scroll">
-        <table><thead><tr><th>Stock</th><th>Strike ₹</th><th>Expiry</th><th>Days</th>
+        : 'No ' + (collar ? 'collars' : 'calls') + ' match these filters.'}</p> : <div className="table-scroll">
+        <table><thead><tr><th>Stock</th><th>{collar ? 'Call strike ₹' : 'Strike ₹'}</th>{collar && <th>Put strike ₹</th>}<th>Expiry</th><th>Days</th>
           {owned && <><th>Held</th><th>Free</th><th>Lots coverable</th></>}
+          {collar ? <><th>Net yield/yr ↓</th><th>Net credit ₹/share</th><th>Expiry floor</th><th>Expiry cap</th><th>Max loss</th></> : <>
           <th>Yield/yr {filters.sort === 'annualized_yield_pct' && '↓'}</th><th>Cushion</th>
           <th title="Risk-neutral probability of finishing in the money">Called chance</th><th>IV</th><th>Liquidity</th>
-          {extra && <th>{sorts[filters.sort]}</th>}<th>Mode</th><th>Flags</th><th>Actions</th>
+          {extra && <th>{sorts[filters.sort]}</th>}</>}<th>Mode</th><th>Flags</th><th>Actions</th>
         </tr></thead>
         <tbody>{run.opportunities.map(row => {
           const m = row.metrics
           const open = (action: Selection['action']) => setSelected({ row, run, definitions: data.metric_definitions, action })
-          return <tr key={row.id} onClick={() => open('details')}>
-            <th scope="row"><button className="text-link" aria-haspopup="dialog">{row.underlying}</button></th>
-            <td>{m.strike}</td><td>{row.expiry}</td><td>{m.days_remaining}</td>
+          return <tr key={row.id} onClick={collar ? undefined : () => open('details')}>
+            <th scope="row">{collar ? row.underlying : <button className="text-link" aria-haspopup="dialog">{row.underlying}</button>}</th>
+            <td>{m.strike}</td>{collar && <td>{m.put_strike}</td>}<td>{row.expiry}</td><td>{m.days_remaining}</td>
             {owned && <><td>{row.held_shares}</td><td>{row.free_shares}</td><td>{row.lots_coverable}</td></>}
+            {collar ? <><td><b>{percent(m.annualized_net_yield)}</b></td><td>{m.net_credit ?? '—'}</td>
+              <td>{percent(m.floor_pct)}</td><td>{percent(m.cap_pct)}</td><td>{percent(m.max_loss_pct)}</td></> : <>
             <td><b>{percent(m.annualized_yield_pct)}</b></td><td>{percent(m.downside_cushion_pct)}</td>
             <td>{percent(m.prob_called, true)}</td><td>{percent(m.iv, true)}</td>
             <td>{m.liquidity_score == null ? '—' : Number(m.liquidity_score).toFixed(1)}</td>
-            {extra && <td>{percent(m[filters.sort])}</td>}
+            {extra && <td>{percent(m[filters.sort])}</td>}</>}
             <td><span className="badge stock-mode" title={row.stock_regime_as_of ? 'As of ' + row.stock_regime_as_of + ' IST' : undefined}>
               {row.stock_regime_label || 'Not available'}
             </span></td>
             <td>{row.blocked && <strong>Blocked </strong>}{row.flags.length ? row.flags.map(flag => <span key={flag} className="badge">{label(flag)}</span>) : '—'}</td>
             <td onClick={e => e.stopPropagation()}><div className="table-actions">
-              <AskAiLink ask={{ scope: 'ranking', question: `Compare covered calls on ${row.underlying}${owned ? ' in my holdings' : ''}. Explain the ₹${m.strike} call expiring ${row.expiry} from the ranking dated ${time(run.input_cutoff)}.` }} />
-              <button onClick={() => open('risk')}>What-if</button>
-              <button onClick={() => open('draft')}>Backtest</button>
+              <AskAiLink ask={{ scope: 'ranking', question: collar ? `Rank collars on ${row.underlying} with expiry ${row.expiry}${maxLoss ? ' and max loss ' + maxLoss + '%' : ''}.` : `Compare covered calls on ${row.underlying}${owned ? ' in my holdings' : ''}. Explain the ₹${m.strike} call expiring ${row.expiry} from the ranking dated ${time(run.input_cutoff)}.` }} />
+              {!collar && <><button onClick={() => open('risk')}>What-if</button>
+              <button onClick={() => open('draft')}>Backtest</button></>}
             </div></td>
           </tr>
         })}</tbody></table></div>}
@@ -146,10 +153,13 @@ export default function CoveredCalls({ owned }: { owned: boolean }) {
       </nav>}
         </div>
         {universe && <p>{universe.contracts_covered != null
-          ? `Monitoring ${universe.contracts_covered} priority calls across ${universe.symbols_covered} stocks · nearest two expiries, strikes up to 15% above spot`
-          : 'Stream coverage unavailable'} · {universe.observed_calls} calls observed across all feeds. Adding puts for collars will share the subscription budget and reduce call coverage.</p>}
+          ? `${universe.contracts_covered} observed calls in the priority allocation across ${universe.symbols_covered} stocks · nearest two expiries, strikes up to 15% above spot`
+          : 'Stream coverage unavailable'} · {universe.observed_calls} calls observed across all feeds. {universe.puts_covered != null && `${universe.puts_covered} observed puts in the priority allocation. `}Calls and puts share the subscription budget, which reduces priority call coverage.</p>}
         <details><summary>Eligibility and exclusions</summary>
-          <p>Unknown or banned MWPL status blocks a call. Wide spreads and unverified bid sizes are warnings. Called chance is a risk-neutral model estimate without dividends.</p>
+          {collar ? <>
+            <p>Net yield uses the call bid and put ask. Floor and cap show returns at expiry before costs. Stale quotes and unknown or banned MWPL status block a collar.</p>
+            <p>{run.coverage.call_candidates ?? '—'} covered-call candidates checked for an observed put with the same expiry and lot size.</p>
+          </> : <p>Unknown or banned MWPL status blocks a call. Wide spreads and unverified bid sizes are warnings. Called chance is a risk-neutral model estimate without dividends.</p>}
           {Object.entries(run.exclusion_counts).map(([reason,n]) => <p key={reason}>{label(reason)} · {n}</p>)}
           {Object.entries(run.filter_exclusions ?? {}).map(([reason,n]) => <p key={reason}>Filtered by {label(reason)} · {n}</p>)}
         </details>

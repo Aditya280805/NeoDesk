@@ -341,18 +341,19 @@ class OptionsMCP:
             @mcp.tool(annotations={'readOnlyHint': True, 'destructiveHint': False, 'openWorldHint': False})
             async def query_ranked_strategy_opportunities(
                 strategy_key: str = "covered_call", underlying: str | None = None,
-                expiry: str | None = None, sort_by: ReturnSort = "annualized_yield_pct",
+                expiry: str | None = None, sort_by: ReturnSort | None = None,
                 min_days: int = 7, max_days: int | None = None, min_cushion_pct: str | None = None,
-                max_prob_called: str | None = None, min_liquidity: int | None = None, holdings_only: bool = False,
+                max_prob_called: str | None = None, max_loss_pct: str | None = None, min_liquidity: int | None = None, holdings_only: bool = False,
                 limit: int = 10, run_id: str | None = None, include_flagged: bool = False,
             ) -> dict:
-                """Read covered calls by yield, cushion or ITM probability. Filter by days, cushion percent,
-                probability fraction, liquidity score and available holdings in one request-bound query."""
+                """Read saved call or collar rankings. Filter by days, cushion percent, ITM probability fraction,
+                maximum collar loss percent, liquidity score or available holdings."""
                 try:
                     query = RankingQuery(strategy_key=strategy_key, underlying=underlying, expiry=expiry,
                                          min_days=min_days, max_days=max_days, min_cushion_pct=min_cushion_pct,
-                                         max_prob_called=max_prob_called, min_liquidity=min_liquidity, holdings_only=holdings_only,
-                                         sort_by=sort_by, limit=limit, run_id=run_id, include_flagged=include_flagged)
+                                         max_prob_called=max_prob_called, max_loss_pct=max_loss_pct, min_liquidity=min_liquidity, holdings_only=holdings_only,
+                                         limit=limit, run_id=run_id, include_flagged=include_flagged,
+                                         **({"sort_by": sort_by} if sort_by is not None else {}))
                     return await self._read_ranking(get_http_request().scope['options_capability'], query)
                 except Exception:
                     raise ValueError('Ranked market evidence unavailable or request budget exhausted.') from None

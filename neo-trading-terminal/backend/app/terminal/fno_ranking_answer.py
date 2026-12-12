@@ -4,6 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from app.terminal.catalogue import IST
+from app.terminal.fno_collar import COLLAR_BLOCKING_FLAGS
 from app.terminal.fno_covered_call import BLOCKING_FLAGS
 
 STATE = {
@@ -21,20 +22,24 @@ def _display(metrics, key):
     number = Decimal(value)
     if key in {"prob_called", "iv"}:
         number *= 100
-    suffix = "" if key == "liquidity_score" else "%"
+    suffix = "" if key in {"liquidity_score", "net_credit"} else "%"
     return f"{number:.2f}{suffix}"
 
 
 def _filters(filters):
     names = {"min_days": "minimum days", "max_days": "maximum days",
              "min_cushion_pct": "minimum cushion (%)", "max_prob_called": "maximum ITM probability (fraction)",
-             "min_liquidity": "minimum liquidity", "underlying": "stock", "expiry": "expiry"}
-    parts = [f"{label} {filters[key]}" for key, label in names.items() if filters.get(key) is not None]
+             "max_loss_pct": "maximum loss (%)", "min_liquidity": "minimum liquidity", "underlying": "stock", "expiry": "expiry"}
+    parts = [f"{label} {_filter_value(key, filters[key])}" for key, label in names.items() if filters.get(key) is not None]
     if filters.get("holdings_only"):
         parts.append("my holdings")
     if filters.get("include_flagged"):
         parts.append("including blocked rows")
     return ", ".join(parts)
+
+
+def _filter_value(key, value):
+    return format(Decimal(str(value)), "f") if key == "max_loss_pct" else str(value)
 
 
 def _cutoff(run):
@@ -54,9 +59,9 @@ def assert_numbers_grounded(answer: str, result: dict) -> list[str]:
     for key in ("expiry", "underlying"):
         if filters.get(key):
             answer = answer.replace(str(filters[key]), "")
-    for key in ("min_days", "max_days", "min_cushion_pct", "max_prob_called", "min_liquidity"):
+    for key in ("min_days", "max_days", "min_cushion_pct", "max_prob_called", "min_liquidity", "max_loss_pct"):
         if filters.get(key) is not None:
-            allowed.add(str(filters[key]))
+            allowed.add(_filter_value(key, filters[key]))
     coverage = run.get("coverage", {})
     for key in ("ranked", "candidates", "flagged", "soft_flagged", "blocked"):
         if coverage.get(key) is not None:
@@ -66,8 +71,11 @@ def assert_numbers_grounded(answer: str, result: dict) -> list[str]:
         answer = answer.replace(str(row["expiry"]), "").replace(row["underlying"], "")
         metrics = row["metrics"]
         allowed.add(str(metrics["strike"]))
+        if metrics.get("put_strike") is not None:
+            allowed.add(str(metrics["put_strike"]))
         for key in ("gross_premium_yield_pct", "annualized_yield_pct", "if_called_return_pct",
-                    "risk_adjusted_yield", "downside_cushion_pct", "prob_called", "iv", "liquidity_score"):
+                    "risk_adjusted_yield", "downside_cushion_pct", "prob_called", "iv", "liquidity_score",
+                    "annualized_net_yield", "net_credit", "floor_pct", "cap_pct", "max_loss_pct"):
             if metrics.get(key) is not None:
                 allowed.add(_display(metrics, key).rstrip("%"))
     return [token for token in re.findall(r"[-+]?\d+(?:\.\d+)?", answer) if token not in allowed]
@@ -88,10 +96,13 @@ def ranking_answer(query, result):
 def _ranking_body(query, result):
     metric = result["metric_definitions"][query.sort_by]["label"].lower()
     run = result["run"]
+    collar = query.strategy_key == "collar"
+    strategy = "collar" if collar else "call"
     if not run:
-        return f"No completed Covered Call ranking is available for {metric}."
+        return f"No completed {'Collar' if collar else 'Covered Call'} ranking is available for {metric}."
     coverage = run["coverage"]
-    lines = [STATE.get(result["ranking_state"], "Current ranking freshness is unavailable."),
+    status = STATE.get(result["ranking_state"], "Current ranking freshness is unavailable.")
+    lines = [status.replace("eligible calls", "eligible collars") if collar else status,
              f"Saved as of {_cutoff(run)} IST. {coverage.get('ranked', 'Unknown')} of "
              f"{coverage.get('candidates', 'unknown')} candidates ranked, "
              f"{coverage.get('soft_flagged', 'unknown')} with warnings, "
@@ -103,14 +114,18 @@ def _ranking_body(query, result):
     if excluded:
         lines.append("Filtered out: " + ", ".join(f"{key.replace('_', ' ')} {n}" for key, n in excluded.items()) + ".")
     direction = "Lowest" if query.sort_by == "prob_called" else "Highest"
-    rows = [row for row in run["opportunities"] if not row.get("blocked") and BLOCKING_FLAGS.isdisjoint(row["flags"])
+    blocking_flags = COLLAR_BLOCKING_FLAGS if collar else BLOCKING_FLAGS
+    rows = [row for row in run["opportunities"] if not row.get("blocked") and blocking_flags.isdisjoint(row["flags"])
             and row["metrics"].get(query.sort_by) is not None]
     if not rows:
-        lines.append(f"No eligible calls with a usable {metric} matched the requested filters.")
+        lines.append(f"No eligible {strategy}s with a usable {metric} matched the requested filters.")
     else:
         lines.append(f"{direction} {metric} before costs:")
     for row in rows[:5]:
         metrics = row["metrics"]
+        if collar:
+            lines.append(_collar_row(row))
+            continue
         facts = [f"{row['underlying']}, ₹{metrics['strike']} strike, {row['expiry']} expiry",
                  _display(metrics, query.sort_by)]
         for key, label in (("annualized_yield_pct", "annualized yield"), ("downside_cushion_pct", "cushion"),
@@ -122,6 +137,19 @@ def _ranking_body(query, result):
             facts.append(reason.replace("_", " "))
         facts.extend(flag.replace("_", " ") for flag in row["flags"])
         lines.append(", ".join(facts) + ".")
-    if rows:
+    if rows and collar:
+        lines.append("Floor and cap are expiry returns before costs. Net yield uses the saved call bid and put ask.")
+    elif rows:
         lines.append("Simple annualization scales the observed premium yield to a year. The model excludes dividends.")
     return "\n".join(lines)
+
+
+def _collar_row(row):
+    m = row["metrics"]
+    fields = [f"{row['underlying']}, ₹{m['strike']} call, ₹{m['put_strike']} put, {row['expiry']} expiry",
+              f"{_display(m, 'annualized_net_yield')} annualized net yield",
+              f"net credit ₹{_display(m, 'net_credit')}",
+              f"expiry floor {_display(m, 'floor_pct')}", f"expiry cap {_display(m, 'cap_pct')}",
+              f"maximum loss {_display(m, 'max_loss_pct')}"]
+    fields.extend(flag.replace("_", " ") for flag in row["flags"])
+    return ", ".join(fields) + "."

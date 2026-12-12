@@ -39,3 +39,15 @@ def test_maximum_stream_subscription_budget():
     assert len(selected) == 3000 and selected[0] == equity
     assert len(overflow) == 501
     assert {r["id"] for r in selected}.isdisjoint(r["id"] for r in overflow)
+
+def test_puts_share_symbol_slots_without_using_itm_strikes():
+    expiry = date(2026, 12, 24)
+    stock = dict(id="cash", kind="EQUITY", underlying="ALPHA", option_type=None)
+    rows = [stock, *[
+        dict(id=side + str(strike), kind="OPTION", underlying="ALPHA",
+             option_type=side, expiry=expiry, strike=Decimal(strike))
+        for side, strike in [("CE", 100), ("CE", 105), ("CE", 110), ("PE", 95), ("PE", 90), ("PE", 105)]
+    ]]
+    selected, overflow = stream_plan(rows, {"ALPHA": Decimal(100)}, 5)
+    assert [row["id"] for row in selected] == ["cash", "CE100", "PE95", "CE105", "PE90"]
+    assert {row["id"] for row in overflow} == {"CE110", "PE105"}

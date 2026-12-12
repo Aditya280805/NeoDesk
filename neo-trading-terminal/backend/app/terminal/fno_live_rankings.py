@@ -7,18 +7,21 @@ from time import monotonic
 from uuid import uuid4
 
 from app.terminal.catalogue import IST
+from app.terminal.fno_collar import COLLAR_BLOCKING_FLAGS, collar_candidates
 from app.terminal.fno_ban import load_ban_report
 from app.terminal.fno_covered_call import BLOCKING_FLAGS, covered_call_candidates
 
-_recent = deque(maxlen=3)
+_recent = {key: deque(maxlen=3) for key in ("covered_call", "collar")}
 _lock = Lock()
 
 
 def snapshot(db, dsn, definition, now, market, run_id=None, rate_percent=None):
     with _lock:
-        if definition["strategy_key"] != "covered_call":
+        key = definition["strategy_key"]
+        calculate = {"covered_call": covered_call_candidates, "collar": collar_candidates}.get(key)
+        if calculate is None:
             return None
-        for source, created, run in reversed(_recent):
+        for source, created, run in reversed(_recent[key]):
             reusable = run_id is None and run.get("rate_percent") == rate_percent and monotonic() - created < 60
             if source == dsn and (run["id"] == run_id or reusable):
                 return run
@@ -30,7 +33,7 @@ def snapshot(db, dsn, definition, now, market, run_id=None, rate_percent=None):
         rows = db.execute("""
             SELECT i.*, q.order_at, q.observed_at, q.payload, q.source AS quote_source
             FROM fno.instruments i LEFT JOIN fno.quotes_latest q ON i.id=q.instrument_id
-            WHERE i.active AND (i.kind='EQUITY' OR i.option_type='CE')
+            WHERE i.active AND (i.kind='EQUITY' OR i.option_type IN ('CE','PE'))
         """).fetchall()
         calculated_at = now
         input_cutoff = min(calculated_at, saved_at)
@@ -43,7 +46,7 @@ def snapshot(db, dsn, definition, now, market, run_id=None, rate_percent=None):
             reported_close = datetime.fromisoformat(market["session_close"])
             if reported_close.astimezone(IST).date() == session:
                 close = reported_close
-        candidates, coverage, exclusions = covered_call_candidates(
+        candidates, coverage, exclusions = calculate(
             rows, ban["banned_symbols"] if ban else None, now, close,
             timedelta(seconds=market["freshness_seconds"]), rate_percent, market.get("stream_budget"))
         coverage["mwpl_evidence"] = {k: ban[k] for k in ("source_url", "effective_session", "retrieved_at", "content_sha256")} if ban else None
@@ -51,27 +54,29 @@ def snapshot(db, dsn, definition, now, market, run_id=None, rate_percent=None):
             row.update(id=str(uuid4()), expiry=row["expiry"].isoformat())
             for leg in row["legs"]:
                 leg["quantity"] = str(leg["quantity"])
-        run = dict(rate_percent=rate_percent, id=uuid4(), strategy_key="covered_call", calculator_version=definition["calculator_version"],
+        run = dict(rate_percent=rate_percent, id=uuid4(), strategy_key=key, calculator_version=definition["calculator_version"],
                    input_cutoff=input_cutoff, started_at=calculated_at, completed_at=datetime.now(calculated_at.tzinfo), status="COMPLETED",
                    source="kotak-postgresql", coverage=coverage, exclusion_counts=exclusions, opportunities=candidates)
-        _recent.append((dsn, monotonic(), run))
+        _recent[key].append((dsn, monotonic(), run))
         return run
 
 
 def page(run, offset, limit, underlying, expiry, sort_by, include_flagged, *,
          min_days=7, max_days=None, min_cushion_pct=None, max_prob_called=None,
-         min_liquidity=None, holdings_only=False, holdings=None):
+         min_liquidity=None, holdings_only=False, holdings=None, max_loss_pct=None):
     excluded = Counter()
     rows = []
     limits = [
+        ("max_loss_pct", "max_loss_pct", max_loss_pct, False),
         ("min_days", "days_remaining", min_days, True),
         ("max_days", "days_remaining", max_days, False),
         ("min_cushion_pct", "downside_cushion_pct", min_cushion_pct, True),
         ("max_prob_called", "prob_called", max_prob_called, False),
         ("min_liquidity", "liquidity_score", min_liquidity, True),
     ]
+    blocking_flags = COLLAR_BLOCKING_FLAGS if run.get("strategy_key") == "collar" else BLOCKING_FLAGS
     for row in run["opportunities"]:
-        blocked = bool(BLOCKING_FLAGS.intersection(row["flags"]))
+        blocked = not blocking_flags.isdisjoint(row["flags"])
         if blocked and not include_flagged:
             continue
         if underlying and row["underlying"] != underlying:
@@ -107,7 +112,7 @@ def page(run, offset, limit, underlying, expiry, sort_by, include_flagged, *,
     def order(row):
         value = row["metrics"].get(sort_by)
         direction = 1 if sort_by == "prob_called" else -1
-        return row["blocked"], value is None, direction * Decimal(value or "0"), row["metrics"]["call_contract_id"]
+        return row["blocked"], value is None, direction * Decimal(value or "0"), row["metrics"]["call_contract_id"], row["metrics"].get("put_contract_id", "")
 
     rows.sort(key=order)
     return dict(run, total=len(rows), filter_exclusions=dict(excluded), opportunities=[
