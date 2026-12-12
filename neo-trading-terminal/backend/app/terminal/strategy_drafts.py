@@ -35,12 +35,14 @@ Inr = Annotated[Decimal, Field(ge=0, le=Decimal('1e12'), max_digits=20, decimal_
 class StrategyDraft(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True)
     version: Literal['strategy-draft.1'] = 'strategy-draft.1'
-    kind: Literal['covered_call', 'collar']
+    kind: Literal['covered_call', 'collar', 'bull_call_spread']
     underlying_id: str = Field(min_length=1, max_length=120)
     source: Literal['import', 'nse_archive'] = 'import'
     dataset_id: UUID | None = None
     call_otm_percent: Percent = Decimal('2')
     put_otm_percent: Percent | None = None
+    # Bull call spread: the bought call's OTM % (lower strike); call_otm_percent is the sold call.
+    long_call_otm_percent: Percent | None = None
     min_days_to_expiry: int = Field(default=7, ge=1, le=90)
     start_date: date | None = None
     end_date: date | None = None
@@ -57,8 +59,15 @@ class StrategyDraft(BaseModel):
     def consistent(self):
         if self.kind == 'collar' and self.put_otm_percent is None:
             raise ValueError('A collar needs a put OTM percent')
-        if self.kind == 'covered_call' and self.put_otm_percent is not None:
-            raise ValueError('A covered call has no put leg')
+        if self.kind in ('covered_call', 'bull_call_spread') and self.put_otm_percent is not None:
+            raise ValueError('This strategy has no put leg')
+        if self.kind == 'bull_call_spread':
+            if self.long_call_otm_percent is None:
+                raise ValueError('A bull call spread needs the bought call\'s OTM percent')
+            if self.long_call_otm_percent >= self.call_otm_percent:
+                raise ValueError('The bought call must be below the sold call')
+        elif self.long_call_otm_percent is not None:
+            raise ValueError('Only a bull call spread has a bought call')
         if self.source == 'nse_archive' and self.kind == 'collar':
             raise ValueError('The NSE archive has no put prices, so collars need an imported dataset')
         if self.start_date and self.end_date and self.start_date >= self.end_date:
@@ -103,6 +112,8 @@ def draft_catalogue(history, owner, *, limit=10):
         dataset = history.load(owner, manifest['id'])
         if dataset is None:
             continue
+        if (manifest.get('dataset_status') or dataset['declaration'].get('dataset_status')) == 'nse_daily_archive':
+            continue  # a saved run snapshot: only the contracts one run used, so new drafts read the archive itself
         out.append({'dataset_id': manifest['id'], 'dataset_status': manifest.get('dataset_status') or dataset['declaration'].get('dataset_status'),
                     'row_count': manifest.get('row_count'), **dataset_summary(dataset)})
     return out
@@ -233,12 +244,17 @@ def resolve_draft(dataset, draft, *, dataset_id):
                 if side == 'call':
                     target = spot * (1 + draft.call_otm_percent / 100)
                     legs['call'] = _nearest(pool, target, prefer_higher=True)
+                    if draft.kind == 'bull_call_spread':
+                        lower = [p for p in pool if _num(p['strike']) < _num(legs['call']['strike'])]
+                        if not lower:
+                            break
+                        legs['long_call'] = _nearest(lower, spot * (1 + draft.long_call_otm_percent / 100), prefer_higher=False)
                 else:
                     target = spot * (1 - draft.put_otm_percent / 100)
                     pool = [p for p in pool if _num(p['strike']) <= _num(legs['call']['strike'])]
                     if pool:
                         legs['put'] = _nearest(pool, target, prefer_higher=False)
-            if len(legs) != len(sides):
+            if len(legs) != len(sides) + (1 if draft.kind == 'bull_call_spread' else 0):
                 reason = 'no_quoted_strike_for_every_leg'
                 continue
             settlements = [index.settlement(leg) for leg in legs.values()]
@@ -266,7 +282,11 @@ def resolve_draft(dataset, draft, *, dataset_id):
         if 'put' in legs:
             entry.update(put_contract_id=legs['put']['contract_id'], put_strike=legs['put']['strike'],
                          put_ask=legs['put']['quote']['ask'], put_mid=str(_mid(legs['put']['quote'])))
-        entry['premium_yield_percent'] = str(round(_num(entry['call_bid']) / spot * 100, 3)) if spot else None
+        if 'long_call' in legs:
+            debit = _num(legs['long_call']['quote']['ask']) - _num(legs['call']['quote']['bid'])
+            entry.update(long_call_contract_id=legs['long_call']['contract_id'], long_call_strike=legs['long_call']['strike'],
+                         long_call_ask=legs['long_call']['quote']['ask'], net_debit=str(debit))
+        entry['premium_yield_percent'] = str(round(_num(entry['call_bid']) / spot * 100, 3)) if spot and 'long_call' not in legs else None
         entries.append(entry)
         cursor, inclusive = settle['timestamp'], False
     if not entries:
@@ -274,19 +294,27 @@ def resolve_draft(dataset, draft, *, dataset_id):
         return {'request': None, 'entries': [], 'skipped': skipped, 'issues': issues, 'assumptions': assumptions}
     capital = draft.initial_capital_inr
     if capital is None:
-        # Rolling covered call: the shares are bought once and reused; only shares called away are bought back.
-        # Cover the most expensive single cycle (stock plus any put), plus 10% for buying back above the strike.
-        need = max(_num(e['stock_ask']) * e['quantity'] + (_num(e['put_ask']) * e['quantity'] if 'put_ask' in e else 0) for e in entries)
-        capital = (need * Decimal('1.10') / 1000).to_integral_value(rounding=ROUND_CEILING) * 1000
-        assumptions.append(f'Initial capital ₹{capital} covers one position of shares{" and puts" if draft.kind == "collar" else ""} at the most expensive cycle, plus 10%. '
-                           'The shares are bought once and reused each cycle; shares called away are bought back at the next entry.')
+        if draft.kind == 'bull_call_spread':
+            # A spread can lose its whole debit every cycle, so cover every cycle's debit: the worst case.
+            need = sum(max(_num(e['net_debit']), Decimal(0)) * e['quantity'] for e in entries)
+            capital = max(Decimal(1000), (need / 1000).to_integral_value(rounding=ROUND_CEILING) * 1000)
+            assumptions.append(f'Initial capital ₹{capital} covers every cycle\'s net debit, in case each spread expires worthless. No stock is held.')
+        else:
+            # Rolling covered call: the shares are bought once and reused; only shares called away are bought back.
+            # Cover the most expensive single cycle (stock plus any put), plus 10% for buying back above the strike.
+            need = max(_num(e['stock_ask']) * e['quantity'] + (_num(e['put_ask']) * e['quantity'] if 'put_ask' in e else 0) for e in entries)
+            capital = (need * Decimal('1.10') / 1000).to_integral_value(rounding=ROUND_CEILING) * 1000
+            assumptions.append(f'Initial capital ₹{capital} covers one position of shares{" and puts" if draft.kind == "collar" else ""} at the most expensive cycle, plus 10%. '
+                               'The shares are bought once and reused each cycle; shares called away are bought back at the next entry.')
     if draft.cost_source == ZERO_COST_SOURCE:
         assumptions.append('No costs were given, so fees and slippage are zero. Results will look better than real trading.')
     end = max(window_end, max(e['settlement_at'] for e in entries))
     request = {
-        'dataset_id': str(dataset_id), 'kind': draft.kind, 'mode': 'hypothetical', 'stock_policy': 'top_up',
+        'dataset_id': str(dataset_id), 'kind': draft.kind, 'mode': 'hypothetical',
+        'stock_policy': 'buy_each_cycle' if draft.kind == 'bull_call_spread' else 'top_up',
         'entries': [{'decision_at': e['decision_at'], 'stock_contract_id': e['stock_contract_id'], 'call_contract_id': e['call_contract_id'],
-                     **({'put_contract_id': e['put_contract_id']} if 'put_contract_id' in e else {}), 'quantity': e['quantity']} for e in entries],
+                     **({'put_contract_id': e['put_contract_id']} if 'put_contract_id' in e else {}),
+                     **({'long_call_contract_id': e['long_call_contract_id']} if 'long_call_contract_id' in e else {}), 'quantity': e['quantity']} for e in entries],
         'start': min(window_start, _when(entries[0]['decision_at']).astimezone(timezone.utc).isoformat()),
         'end': end, 'initial_capital': str(capital),
         'costs': {'version': 'historical-costs.1', 'source': draft.cost_source, 'opening_fee_inr': str(draft.opening_fee_inr),
@@ -295,8 +323,8 @@ def resolve_draft(dataset, draft, *, dataset_id):
     }
     try:
         validated = BacktestRequest.model_validate(request)
-        from .options_backtest import HistoricalEngine
-        HistoricalEngine(dataset, validated)
+        from .options_backtest import make_engine
+        make_engine(dataset, validated)
     except ValueError as error:
         code = str(error).splitlines()[0][:120] if not hasattr(error, 'errors') else 'backtest_request_invalid'
         issues.append({'code': code, 'detail': 'The backtest engine rejected this schedule in a dry run; it cannot be started as drafted.'})
@@ -307,7 +335,9 @@ def resolve_draft(dataset, draft, *, dataset_id):
 def draft_summary(draft, resolved):
     """Deterministic chat text for a resolved draft (no model wording about numbers)."""
     d = StrategyDraft.model_validate(draft)
-    shape = f'{d.call_otm_percent}% OTM covered call' if d.kind == 'covered_call' else f'collar: call {d.call_otm_percent}% OTM, put {d.put_otm_percent}% OTM'
+    shape = (f'{d.call_otm_percent}% OTM covered call' if d.kind == 'covered_call'
+             else f'bull call spread: buy {d.long_call_otm_percent}% OTM call, sell {d.call_otm_percent}% OTM call' if d.kind == 'bull_call_spread'
+             else f'collar: call {d.call_otm_percent}% OTM, put {d.put_otm_percent}% OTM')
     entries, skipped = resolved['entries'], resolved['skipped']
     lines = [f'**Draft:** {shape} on `{d.underlying_id}`, {d.lots} lot(s) per cycle, entering at least {d.min_days_to_expiry} days before each expiry.']
     if entries:
@@ -388,7 +418,8 @@ def run_draft(draft, expected_hash, *, owner, history, archive, backtests):
     request = dict(resolution['request'])
     if draft.source == 'nse_archive':
         from .nse_archive_history import trim_dataset
-        ids = {e['stock_contract_id'] for e in request['entries']} | {e['call_contract_id'] for e in request['entries']}
+        ids = {e['stock_contract_id'] for e in request['entries']} | {e['call_contract_id'] for e in request['entries']} \
+            | {e['long_call_contract_id'] for e in request['entries'] if e.get('long_call_contract_id')}
         saved = history.save(owner, trim_dataset(dataset, ids))
         request['dataset_id'] = saved['id']
     job = backtests.create(owner, request)

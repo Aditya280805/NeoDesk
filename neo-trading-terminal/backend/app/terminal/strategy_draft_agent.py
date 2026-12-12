@@ -20,10 +20,11 @@ from .strategy_drafts import StrategyDraft, draft_catalogue, draft_summary, reso
 
 class DraftIntent(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    kind: str = Field(description='covered_call or collar')
+    kind: str = Field(description='covered_call, collar or bull_call_spread')
     underlying_id: str = Field(description='Exactly one of the offered underlying_id values, or "" if unclear')
     call_otm_percent: float | None = None
     put_otm_percent: float | None = None
+    long_call_otm_percent: float | None = Field(default=None, description='Bull call spread only: OTM % of the bought (lower) call')
     min_days_to_expiry: int | None = None
     start_date: str | None = Field(default=None, description='YYYY-MM-DD or null')
     end_date: str | None = Field(default=None, description='YYYY-MM-DD or null')
@@ -45,7 +46,8 @@ def build_strategy_drafter(config):
     return Agent(
         id='strategy_drafter', name='NeoDesk strategy drafter', model=model, tools=[], output_schema=DraftIntent, telemetry=False,
         instructions=[
-            'Extract backtest rules for a covered call or collar from the question. Supported kinds: covered_call, collar.',
+            'Extract backtest rules for a covered call, collar or bull call spread from the question. Supported kinds: covered_call, collar, bull_call_spread.',
+            'For a bull call spread, long_call_otm_percent is the bought (lower-strike) call and call_otm_percent the sold (higher-strike) call; ATM means 0.',
             'underlying_id must be copied exactly from available_underlyings; use "" when the question names none of them.',
             'Percentages are numbers such as 2 for 2% out of the money. Use null for anything the user did not say: never fill in typical costs, capital or lot counts.',
             'Brokerage, commission or fee per order means opening_fee_inr. Slippage per share means slippage_per_unit.',
@@ -125,7 +127,7 @@ def intent_to_draft(intent, dataset_id, message=None):
             dropped.append(key)  # only mention values that would have changed the draft
         return False
     values = {'kind': intent.kind, 'underlying_id': intent.underlying_id, 'dataset_id': dataset_id}
-    for key in ('call_otm_percent', 'put_otm_percent', 'opening_fee_inr', 'expiry_fee_inr', 'slippage_per_unit', 'initial_capital_inr'):
+    for key in ('call_otm_percent', 'put_otm_percent', 'long_call_otm_percent', 'opening_fee_inr', 'expiry_fee_inr', 'slippage_per_unit', 'initial_capital_inr'):
         value = getattr(intent, key)
         if value is not None and keep(key, value):
             values[key] = Decimal(str(round(value, 4)))
@@ -149,8 +151,14 @@ def intent_to_draft(intent, dataset_id, message=None):
             values['initial_capital_inr'] = capital
     if values['kind'] == 'collar' and 'put_otm_percent' not in values:
         values['put_otm_percent'] = Decimal('5')
-    if values['kind'] == 'covered_call':
+    if values['kind'] in ('covered_call', 'bull_call_spread'):
         values.pop('put_otm_percent', None)
+    if values['kind'] == 'bull_call_spread':
+        # Unstated legs default to buying at the money and selling 5% out of the money.
+        values.setdefault('long_call_otm_percent', Decimal('0'))
+        values.setdefault('call_otm_percent', Decimal('5'))
+    else:
+        values.pop('long_call_otm_percent', None)
     if any(values.get(k) for k in ('opening_fee_inr', 'expiry_fee_inr', 'slippage_per_unit')):
         values['cost_source'] = 'stated by the user in chat'
     for key in ('opening_fee_inr', 'expiry_fee_inr', 'slippage_per_unit'):
@@ -190,11 +198,11 @@ async def draft_from_message(config, history, owner, message, *, today=None, arc
     except TimeoutError:
         raise HTTPException(504, 'Drafting the strategy timed out. Please retry.') from None
     except (ValidationError, ValueError):
-        return _clarify('I couldn\'t turn that into a covered call or collar draft. Try: "Backtest 2% OTM covered calls on <underlying> over the last 3 years".', catalogue)
+        return _clarify('I couldn\'t turn that into a covered call, collar or bull call spread draft. Try: "Backtest 2% OTM covered calls on <underlying> over the last 3 years".', catalogue)
     if intent.clarification and not intent.underlying_id:
         return _clarify(intent.clarification[:500], catalogue)
-    if intent.kind not in ('covered_call', 'collar'):
-        return _clarify('Strategy drafts currently support covered calls and collars. Other structures need new backtest engines first.', catalogue)
+    if intent.kind not in ('covered_call', 'collar', 'bull_call_spread'):
+        return _clarify('Strategy drafts currently support covered calls, collars and bull call spreads. Other structures need new backtest engines first.', catalogue)
     symbol = intent.underlying_id.strip().upper() if intent.underlying_id.strip().upper() in offered else intent.underlying_id
     if symbol not in offered:
         listed = ', '.join(f'`{u}`' for u in offered[:20])

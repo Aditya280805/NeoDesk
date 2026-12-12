@@ -5,7 +5,13 @@ const vm = require('node:vm')
 const ts = require('typescript')
 
 const m = { exports: {} }
-vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/backtestCompare.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, { module: m, exports: m.exports, require })
+const load = (file, req) => {
+  const mod = { exports: {} }
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, { module: mod, exports: mod.exports, require: req })
+  return mod.exports
+}
+const draftLib = load('src/lib/strategyDraft.ts', require)
+Object.assign(m.exports, load('src/lib/backtestCompare.ts', name => name === '@/lib/strategyDraft' ? draftLib : require(name)))
 const lib = m.exports
 const draft = { version: 'strategy-draft.1', kind: 'covered_call', underlying_id: 'RELIANCE', source: 'nse_archive', dataset_id: null, call_otm_percent: '2', put_otm_percent: null, min_days_to_expiry: 7, start_date: null, end_date: null, lots: 1, initial_capital_inr: null, opening_fee_inr: '0', expiry_fee_inr: '0', slippage_per_unit: '0', cost_source: 'x', quote_max_age_seconds: null, fill_policy: 'assume_unlimited_depth' }
 
@@ -29,4 +35,10 @@ test('run labels and comparison checks', () => {
   const q = lib.explainQuestion(r)
   assert.match(q, /Call OTM %: A 2, B 3/)
   assert.match(q, /Do not tell me which one to use/)
+})
+
+test('spread runs are labelled with both legs and tweaks keep the sold call above the bought one', () => {
+  const spread = { ...draft, kind: 'bull_call_spread', long_call_otm_percent: '0', call_otm_percent: '1' }
+  assert.equal(lib.runLabel({ id: '1', status: 'completed', draft: spread }), 'Bull call spread · RELIANCE · buy 0% / sell 1% · ≥7d')
+  assert.equal(lib.tweakVariants(spread).some(v => v.label === 'Call 0% OTM'), false)
 })

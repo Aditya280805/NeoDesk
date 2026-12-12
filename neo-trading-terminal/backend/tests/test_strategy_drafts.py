@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from app.terminal.options_backtest import run_backtest
 from app.terminal.options_history import parse_history
 from app.terminal.options_history_contracts import BacktestRequest
-from app.terminal.strategy_drafts import StrategyDraft, draft_summary, resolve_draft
+from app.terminal.strategy_drafts import StrategyDraft, draft_catalogue, draft_summary, resolve_draft
 
 DATASET = '00000000-0000-4000-8000-0000000000aa'
 FIELDS = ['adjustment_id', 'ask', 'ask_quantity', 'bid', 'bid_quantity', 'contract_id', 'currency', 'deliverable_quantity', 'effective_at',
@@ -160,7 +160,7 @@ def test_chat_draft_resolves_rules_from_the_model_and_never_starts_a_job(monkeyp
 
 @pytest.mark.parametrize('intent, expected', [
     (dict(kind='covered_call', underlying_id='OTHER'), 'Which underlying'),
-    (dict(kind='iron_condor', underlying_id='STK'), 'covered calls and collars'),
+    (dict(kind='iron_condor', underlying_id='STK'), 'covered calls, collars and bull call spreads'),
     (dict(kind='covered_call', underlying_id='', clarification='Which stock should I use?'), 'Which stock should I use?'),
 ])
 def test_chat_draft_asks_instead_of_guessing(monkeypatch, intent, expected):
@@ -402,3 +402,37 @@ def test_top_up_is_only_for_hypothetical_purchases():
     request = resolve_draft(dataset, StrategyDraft(kind='covered_call', underlying_id='STK'), dataset_id='00000000-0000-0000-0000-000000000001')['request']
     with pytest.raises(ValidationError):
         BacktestRequest.model_validate({**request, 'mode': 'owned', 'initial_inventory': [{'contract_id': 'STK', 'quantity': 100, 'acquisition_cost_per_unit': '900'}]})
+
+
+def test_bull_call_spread_buys_the_lower_call_sells_the_higher_and_settles_the_spread():
+    from app.terminal.options_backtest import run_backtest
+    dataset = make_dataset()
+    draft = StrategyDraft(kind='bull_call_spread', underlying_id='STK', long_call_otm_percent=0, call_otm_percent=5)
+    resolution = resolve_draft(dataset, draft, dataset_id='00000000-0000-0000-0000-000000000001')
+    assert resolution['issues'] == [] and resolution['request']['stock_policy'] == 'buy_each_cycle'
+    assert [(e['long_call_strike'], e['call_strike'], e['net_debit']) for e in resolution['entries']] == [('100', '105', '1'), ('105', '110', '1'), ('105', '110', '6')]
+    report = run_backtest(dataset, resolution['request'])
+    assert [a['expiry_total_profit'] for a in report['attribution']] == ['40', '-10', '-30']
+    assert report['net_profit'] == '0' and not any(r['kind'] == 'physical_delivery' for r in report['cash_ledger'])
+    assert all(v == '0' for p in report['equity_curve'][-1:] for v in p['inventory'].values())
+    assert 'bull call spread' in draft_summary(draft, resolution)
+
+
+def test_spread_rules_are_validated():
+    with pytest.raises(ValidationError):
+        StrategyDraft(kind='bull_call_spread', underlying_id='STK', call_otm_percent=5)
+    with pytest.raises(ValidationError):
+        StrategyDraft(kind='bull_call_spread', underlying_id='STK', long_call_otm_percent=5, call_otm_percent=5)
+    with pytest.raises(ValidationError):
+        StrategyDraft(kind='covered_call', underlying_id='STK', long_call_otm_percent=1)
+    assert StrategyDraft(kind='bull_call_spread', underlying_id='STK', source='nse_archive', long_call_otm_percent=0, call_otm_percent=5)
+
+
+def test_saved_archive_run_snapshots_are_not_offered_as_draft_datasets():
+    from types import SimpleNamespace
+    snapshot = make_dataset()
+    snapshot['declaration'] = {**snapshot['declaration'], 'dataset_status': 'nse_daily_archive'}
+    history = SimpleNamespace(list=lambda owner, limit, offset: [{'id': 'snap', 'status': 'validated', 'dataset_status': 'nse_daily_archive'},
+                                                                 {'id': 'real', 'status': 'validated'}],
+                              load=lambda owner, id: snapshot if id == 'snap' else make_dataset())
+    assert [c['dataset_id'] for c in draft_catalogue(history, 7)] == ['real']

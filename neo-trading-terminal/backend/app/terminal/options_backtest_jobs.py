@@ -13,7 +13,7 @@ from threading import Event
 from uuid import uuid4
 from .options_history import HistoryStore, canonical
 from .options_history_contracts import BacktestRequest
-from .options_backtest import HistoricalEngine
+from .options_backtest import make_engine
 from .options_platform_store import _owner, PlatformConflictError, PlatformStoreBusyError
 
 TERMINAL={'completed','cancelled','failed'}
@@ -38,7 +38,7 @@ class BacktestService:
         _owner(owner);r=BacktestRequest.model_validate(request)
         dataset=self.history.load(owner,r.dataset_id)
         if dataset is None:raise KeyError('Dataset not found')
-        engine=HistoricalEngine(dataset,r) # fail unsupported inputs before queuing
+        engine=make_engine(dataset,r) # fail unsupported inputs before queuing
         now=self.clock();id=str(uuid4());body=r.model_dump(mode='json')
         input_hash=hashlib.sha256(canonical(dict(request=body,dataset_hash=dataset['content_hash'])).encode()).hexdigest()
         job=dict(id=id,status='queued',cursor=0,event_count=len(engine.events),state=engine.initial,next_due=now,cancel_requested=False,created_at=now,error=None)
@@ -144,7 +144,7 @@ class BacktestService:
             if job['cancel_requested']:job['status']='cancelled'
             else:
                 r=BacktestRequest.model_validate_json(row[1]);dataset=self.history.load(claim['owner'],r.dataset_id)
-                engine=HistoricalEngine(dataset,r)
+                engine=make_engine(dataset,r)
                 job['state']=engine.step(job['state']);job['cursor']=job['state']['cursor'];job['status']='queued';job['next_due']=self.clock()
                 if job['cursor']==len(engine.events):job['status']='completed';report=engine.report(job['state'])
         except PlatformStoreBusyError:raise

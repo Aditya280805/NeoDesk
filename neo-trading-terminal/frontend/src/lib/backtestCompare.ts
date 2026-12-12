@@ -1,4 +1,4 @@
-import type { StrategyDraft } from '@/lib/strategyDraft'
+import { STRATEGY_NAME, type StrategyDraft } from '@/lib/strategyDraft'
 
 export type RunMetrics = {
   cycles: number; called_away: number; positive_cycles: number; win_rate_percent: string | null
@@ -36,8 +36,8 @@ export const METRIC_ROWS: [string, (m: RunMetrics) => string][] = [
 
 export function runLabel(job: BacktestJob): string {
   const d = job.draft
-  if (d) return `${d.kind === 'collar' ? 'Collar' : 'Covered call'} · ${d.underlying_id} · ${d.call_otm_percent}% OTM · ≥${d.min_days_to_expiry}d`
-  const kind = job.request?.kind === 'collar' ? 'Collar' : 'Covered call'
+  if (d) return `${STRATEGY_NAME[d.kind] ?? d.kind} · ${d.underlying_id} · ${d.kind === 'bull_call_spread' ? `buy ${d.long_call_otm_percent}% / sell ${d.call_otm_percent}%` : `${d.call_otm_percent}% OTM`} · ≥${d.min_days_to_expiry}d`
+  const kind = STRATEGY_NAME[(job.request?.kind ?? 'covered_call') as StrategyDraft['kind']] ?? job.request?.kind
   return `${kind} · ${(job.request?.start ?? '').slice(0, 10)} → ${(job.request?.end ?? '').slice(0, 10)}`
 }
 
@@ -48,7 +48,7 @@ export function tweakVariants(d: StrategyDraft): { label: string; draft: Strateg
   const out: { label: string; draft: StrategyDraft }[] = []
   const otm = Number(d.call_otm_percent)
   out.push({ label: `Call ${shift(otm, 1)}% OTM`, draft: { ...d, call_otm_percent: shift(otm, 1) } })
-  if (otm >= 1) out.push({ label: `Call ${shift(otm, -1)}% OTM`, draft: { ...d, call_otm_percent: shift(otm, -1) } })
+  if (otm >= 1 && (d.kind !== 'bull_call_spread' || otm - 1 > Number(d.long_call_otm_percent ?? 0))) out.push({ label: `Call ${shift(otm, -1)}% OTM`, draft: { ...d, call_otm_percent: shift(otm, -1) } })
   const days = Number(d.min_days_to_expiry)
   const other = days < 14 ? 14 : 7
   out.push({ label: `Enter ≥ ${other} days before expiry`, draft: { ...d, min_days_to_expiry: other } })

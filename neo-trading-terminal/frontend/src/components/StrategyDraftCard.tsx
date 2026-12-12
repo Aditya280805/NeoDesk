@@ -3,14 +3,14 @@ import { FlaskConical, Play, RefreshCw, Square } from 'lucide-react'
 import { api, failure } from '@/lib/api'
 import AskAiLink from '@/components/AskAiLink'
 import {
-  applyFields, draftFields, isResolution, summarizeReport, SKIP_REASONS, TERMINAL_JOB,
+  applyFields, draftFields, isResolution, summarizeReport, SKIP_REASONS, STRATEGY_NAME, TERMINAL_JOB,
   type DraftFields, type DraftResolution, type StrategyDraft,
 } from '@/lib/strategyDraft'
 
 type Job = { id: string; status: string; error?: string | null; report?: unknown }
 
-const FIELD_LABELS: [keyof DraftFields, string, string?][] = [
-  ['call_otm_percent', 'Call OTM %'], ['put_otm_percent', 'Put OTM %', 'collar'], ['min_days_to_expiry', 'Min days to expiry'],
+const FIELD_LABELS: [keyof DraftFields, string, StrategyDraft['kind']?][] = [
+  ['long_call_otm_percent', 'Bought call OTM %', 'bull_call_spread'], ['call_otm_percent', 'Call OTM % (sold)'], ['put_otm_percent', 'Put OTM %', 'collar'], ['min_days_to_expiry', 'Min days to expiry'],
   ['lots', 'Lots per cycle'], ['start_date', 'From (YYYY-MM-DD)'], ['end_date', 'To (YYYY-MM-DD)'],
   ['initial_capital_inr', 'Capital ₹ (blank = auto)'], ['opening_fee_inr', 'Fee per leg at entry ₹'], ['expiry_fee_inr', 'Fee per option leg at expiry ₹'],
   ['slippage_per_unit', 'Slippage ₹/unit'],
@@ -71,18 +71,19 @@ export default function StrategyDraftCard({ draft: initialDraft, resolution: ini
   }
 
   const collar = draft.kind === 'collar'
+  const spread = draft.kind === 'bull_call_spread'
   const summary = job?.status === 'completed' ? summarizeReport(job.report) : []
   return (
     <section className="strategy-draft-card" aria-label="Strategy draft">
       <header>
         <FlaskConical size={15} />
-        <b>{collar ? 'Collar' : 'Covered call'} · {draft.underlying_id}</b>
+        <b>{STRATEGY_NAME[draft.kind] ?? draft.kind} · {draft.underlying_id}</b>
         <small>{draft.source === 'nse_archive' ? 'NSE daily archive · low confidence · ' : ''}Draft · nothing has run</small>
       </header>
 
       {editing ? (
         <div className="strategy-draft-fields">
-          {FIELD_LABELS.filter(([, , only]) => !only || (only === 'collar' && collar)).map(([key, label]) => (
+          {FIELD_LABELS.filter(([, , only]) => !only || only === draft.kind).map(([key, label]) => (
             <label key={key}><span>{label}</span>
               <input value={fields[key]} disabled={busy} onChange={e => setFields({ ...fields, [key]: e.target.value })} />
             </label>
@@ -90,7 +91,8 @@ export default function StrategyDraftCard({ draft: initialDraft, resolution: ini
         </div>
       ) : (
         <dl className="strategy-draft-rules">
-          <div><dt>Call</dt><dd>{draft.call_otm_percent}% OTM</dd></div>
+          {spread && <div><dt>Buy call</dt><dd>{draft.long_call_otm_percent}% OTM</dd></div>}
+          <div><dt>{spread ? 'Sell call' : 'Call'}</dt><dd>{draft.call_otm_percent}% OTM</dd></div>
           {collar && <div><dt>Put</dt><dd>{draft.put_otm_percent}% OTM</dd></div>}
           <div><dt>Entry</dt><dd>≥ {draft.min_days_to_expiry} days before expiry</dd></div>
           <div><dt>Size</dt><dd>{draft.lots} lot(s)</dd></div>
@@ -103,11 +105,11 @@ export default function StrategyDraftCard({ draft: initialDraft, resolution: ini
         <details className="strategy-draft-schedule">
           <summary>Schedule: {resolution.entries.length} cycle(s){resolution.skipped.length ? `, ${resolution.skipped.length} skipped` : ''}</summary>
           <table>
-            <thead><tr><th>Enter</th><th>Expiry</th><th>Spot</th><th>Call</th>{collar && <th>Put</th>}<th>Qty</th><th>Call bid</th><th>Yield</th></tr></thead>
+            <thead><tr><th>Enter</th><th>Expiry</th><th>Spot</th>{spread && <th>Buy call</th>}<th>{spread ? 'Sell call' : 'Call'}</th>{collar && <th>Put</th>}<th>Qty</th><th>Call bid</th><th>{spread ? 'Net debit' : 'Yield'}</th></tr></thead>
             <tbody>{resolution.entries.map(e => (
               <tr key={e.decision_at}>
-                <td>{e.decision_at.slice(0, 16).replace('T', ' ')}</td><td>{e.expiry}</td><td>{e.spot_mid}</td><td>{e.call_strike}</td>
-                {collar && <td>{e.put_strike}</td>}<td>{e.quantity}</td><td>{e.call_bid}</td><td>{e.premium_yield_percent ?? '—'}%</td>
+                <td>{e.decision_at.slice(0, 16).replace('T', ' ')}</td><td>{e.expiry}</td><td>{e.spot_mid}</td>{spread && <td>{e.long_call_strike}</td>}<td>{e.call_strike}</td>
+                {collar && <td>{e.put_strike}</td>}<td>{e.quantity}</td><td>{e.call_bid}</td><td>{spread ? `₹${e.net_debit ?? '—'}` : `${e.premium_yield_percent ?? '—'}%`}</td>
               </tr>
             ))}</tbody>
           </table>

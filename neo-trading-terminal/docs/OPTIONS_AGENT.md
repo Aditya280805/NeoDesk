@@ -624,3 +624,17 @@ Routes (owner-scoped, read-only over market data): `GET/POST /api/options-platfo
 Alerts carry a plain explanation written by code and a **Backtest this setup** link that opens a strategy draft.
 Premiums are daily closes, not tradable prices; alerts are information, never orders. Intraday rule monitoring needs
 the F&O collector (`fno.quotes_latest`) running with `DATABASE_URL` set, which is not the case today.
+
+## Rolling covered calls and bull call spreads
+
+Backtest requests carry `stock_policy`. Strategy drafts send `top_up`, which buys the shares once and reuses them each
+cycle, buying back only shares that were called away. Default capital covers one position at the most expensive cycle,
+plus 10%. The older `buy_each_cycle` behaviour (a fresh lot every cycle, unassigned shares kept) is still the default
+for requests that don't set it.
+
+`kind='bull_call_spread'` runs on `SpreadEngine`: each entry buys `long_call_contract_id` (lower strike) at the ask and
+sells `call_contract_id` (higher strike) at the bid, then credits the spread's value at expiry,
+`max(S-K_long,0)-max(S-K_short,0)`. No stock is held, and periods with corporate actions on the selected calls are
+refused. Drafts take `long_call_otm_percent` (bought call) and `call_otm_percent` (sold call), and default capital covers
+every cycle's net debit, because each spread can expire worthless. Spreads work on the NSE archive (calls only); short
+puts and collars still need put prices, which the archive does not have yet.
