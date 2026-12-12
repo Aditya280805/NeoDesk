@@ -363,9 +363,10 @@ def ranking_replay():
         actual = query.model_dump(mode="json")
         failures = [f"{key}: expected {value}, got {actual[key]}"
                     for key, value in case["expected"].items() if actual[key] != value]
-        rows = page(run, 0, query.limit, query.underlying, query.expiry,
-                    query.sort_by, query.include_flagged)
-        result = dict(run=rows, metric_definitions=METRICS, ranking_state="stale")
+        holdings = {"BETA": dict(held_shares="200", free_shares="100", additional_lots=1)}
+        options = query.model_dump(exclude={"strategy_key", "run_id"})
+        rows = page(run, offset=0, holdings=holdings, **options)
+        result = dict(run=rows, metric_definitions=METRICS, ranking_state="stale", filters=actual)
         answer = ranking_answer(query, result)
         for pattern in case["answer_patterns"]:
             if not re.search(pattern, answer):
@@ -375,7 +376,7 @@ def ranking_replay():
         results.append(dict(id=case["id"], passed=not failures, failures=failures,
                             query=actual, answer=answer))
     return dict(scope="ranking", mode="ranking-replay", model_evaluated=False,
-                dataset_version="ranking.v1", rubric_version="ranking.v1",
+                dataset_version="ranking.v2", rubric_version="ranking.v2",
                 total=len(results), passed=sum(row["passed"] for row in results), results=results)
 
 

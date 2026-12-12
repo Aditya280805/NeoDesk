@@ -6,6 +6,8 @@
   "coverage": {
     "ranked": 2,
     "flagged": 1,
+    "blocked": 1,
+    "soft_flagged": 0,
     "candidates": 3
   },
   "exclusion_counts": {

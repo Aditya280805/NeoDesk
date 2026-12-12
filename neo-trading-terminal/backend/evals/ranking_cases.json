@@ -91,5 +91,79 @@
       "gross premium yield",
       "ALPHA, ₹1050 strike, 2026-12-01 expiry, 2\\.00%"
     ]
+  },
+  {
+    "id": "best",
+    "question": "best covered calls",
+    "filters": {},
+    "expected": {
+      "sort_by": "annualized_yield_pct",
+      "min_days": 7
+    },
+    "answer_patterns": [
+      "ALPHA, ₹1050",
+      "104\\.29%"
+    ]
+  },
+  {
+    "id": "days",
+    "question": "best covered calls under 30 days",
+    "filters": {},
+    "expected": {
+      "max_days": 30
+    },
+    "answer_patterns": [
+      "maximum days 30",
+      "max days 1"
+    ]
+  },
+  {
+    "id": "owned",
+    "question": "covered calls on my holdings",
+    "filters": {},
+    "expected": {
+      "holdings_only": true
+    },
+    "answer_patterns": [
+      "my holdings",
+      "BETA, ₹1100",
+      "insufficient shares 1"
+    ]
+  },
+  {
+    "id": "cushion",
+    "question": "safest covered calls",
+    "filters": {},
+    "expected": {
+      "sort_by": "downside_cushion_pct"
+    },
+    "answer_patterns": [
+      "Highest downside cushion",
+      "BETA, ₹1100"
+    ]
+  },
+  {
+    "id": "called-away",
+    "question": "calls least likely to be called away",
+    "filters": {},
+    "expected": {
+      "sort_by": "prob_called"
+    },
+    "answer_patterns": [
+      "Lowest risk-neutral",
+      "BETA, ₹1100 strike, 2026-12-29 expiry, 20\\.00%"
+    ]
+  },
+  {
+    "id": "stock",
+    "question": "covered calls on RELIANCE",
+    "filters": {},
+    "expected": {
+      "underlying": "RELIANCE"
+    },
+    "answer_patterns": [
+      "stock RELIANCE",
+      "No eligible calls"
+    ]
   }
 ]

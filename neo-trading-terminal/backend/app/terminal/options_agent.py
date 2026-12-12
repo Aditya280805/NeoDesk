@@ -364,7 +364,7 @@ class OptionsAgent:
         return await asyncio.to_thread(resolve)
 
     async def covered_call_rankings(self, user_id, body):
-        from app.terminal.fno_ranking_answer import ranking_answer
+        from app.terminal.fno_ranking_answer import assert_numbers_grounded, ranking_answer
 
         if not self.mcp.ready or not self.mcp.ranking_dsn:
             raise HTTPException(503, 'Saved rankings are temporarily unavailable.')
@@ -378,9 +378,16 @@ class OptionsAgent:
                     result = await connection.ranking(query)
         except TimeoutError:
             raise HTTPException(504, 'The saved ranking request timed out.') from None
+        answer = ranking_answer(query, result)
+        logger.info("ranking query completed run=%s version=%s state=%s",
+                    (result.get("run") or {}).get("id"), (result.get("run") or {}).get("calculator_version"),
+                    result.get("ranking_state"))
+        unsupported = assert_numbers_grounded(answer, result)
+        if unsupported:
+            logger.warning("ranking answer contains unsupported numbers count=%d", len(unsupported))
         return {
             'agent_id': 'options_trading_analysis', 'read_only': True,
-            'answer': ranking_answer(query, result), **result,
+            'answer': answer, **result,
         }
 
     async def strategy_draft(self, user_id, message):

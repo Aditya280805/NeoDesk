@@ -420,7 +420,7 @@ class Collector:
                     windows = self.calendar.windows(local_now)
                     details.update(session_close=datetime.combine(local_now.date(), max(end for _, end in windows), IST).isoformat() if windows else None,
                                    counters=self.counters, rest_sweep_seconds=self.last_sweep_seconds,
-                                   stream_subscriptions=len(self.selected), rest_error=self.rest_error,
+                                   stream_budget=self.entitlement, stream_subscriptions=len(self.selected), rest_error=self.rest_error,
                                    stream_error=self.stream_error,
                                    freshness_seconds=int(self.max_age.total_seconds()),
                                    fresh_contracts=sum(fresh(saved.get(identifier), now, self.max_age)

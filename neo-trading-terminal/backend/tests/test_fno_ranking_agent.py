@@ -39,9 +39,9 @@ def test_rankings_agent_uses_one_scoped_mcp_query_and_matches_dashboard(monkeypa
         base = {"underlying": stock, "legs": [{"instrument_id": suffix, "side": "long", "quantity": 1}]}
         rows = [
             {**base, "expiry": now.date()+timedelta(days=7),
-             "metrics": {"days_remaining": 7, "strike": "1050", "gross_premium_yield_pct": "2", "annualized_yield_pct": "104.29"}},
+             "metrics": {"days_remaining": 7, "lot_size": 100, "prob_called": "0.35", "strike": "1050", "gross_premium_yield_pct": "2", "annualized_yield_pct": "104.29"}},
             {**base, "expiry": now.date()+timedelta(days=35),
-             "metrics": {"days_remaining": 35, "strike": "1100", "gross_premium_yield_pct": "4", "annualized_yield_pct": "41.71"}},
+             "metrics": {"days_remaining": 35, "lot_size": 100, "prob_called": "0.25", "strike": "1100", "gross_premium_yield_pct": "4", "annualized_yield_pct": "41.71"}},
             {**base, "expiry": now.date()+timedelta(days=7), "flags": ["call_stale"],
              "metrics": {"strike": "1000", "gross_premium_yield_pct": "90", "annualized_yield_pct": "900"}},
         ]
@@ -102,6 +102,25 @@ def test_rankings_agent_uses_one_scoped_mcp_query_and_matches_dashboard(monkeypa
                     assert "Coverage is partial" in agent_result["answer"]
                     if sort.startswith("annualized"):
                         assert "scales the observed premium yield" in agent_result["answer"]
+
+                async def available_shares(owner):
+                    assert owner == 7
+                    return {stock: dict(held_shares="300", free_shares="100", additional_lots=1)}
+
+                monkeypatch.setattr(agent, "_ranking_holdings", available_shares)
+                owned = await client.post(CHAT, headers=auth, json={
+                    **filters, "message": "best covered calls under 30 days on my holdings",
+                    "max_prob_called": "0.4",
+                })
+                assert owned.status_code == 200, owned.text
+                owned_row, = owned.json()["run"]["opportunities"]
+                assert owned_row["lots_coverable"] == 1
+                assert "35.00%" in owned.json()["answer"]
+                assert owned.json()["run"]["filter_exclusions"]["max_days"] == 1
+                by_probability = await client.get(DASH, headers=auth, params={**filters, "sort_by": "prob_called"})
+                first, = by_probability.json()["run"]["opportunities"]
+                assert first["metrics"]["strike"] == "1100"
+                assert "free_shares" not in first
 
                 old = await client.post(CHAT, headers=auth, json={**filters, "run_id": str(stale), "message": "highest yield"})
                 assert old.json()["ranking_state"] == "stale"

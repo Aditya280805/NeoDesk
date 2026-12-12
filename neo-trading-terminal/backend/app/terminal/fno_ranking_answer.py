@@ -4,6 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from app.terminal.catalogue import IST
+from app.terminal.fno_covered_call import BLOCKING_FLAGS
 
 STATE = {
     "live": "The saved ranking is within the freshness window.",
@@ -13,48 +14,99 @@ STATE = {
 }
 
 
+def _display(metrics, key):
+    value = metrics.get(key)
+    if value is None:
+        return "unavailable"
+    number = Decimal(value)
+    if key in {"prob_called", "iv"}:
+        number *= 100
+    suffix = "" if key == "liquidity_score" else "%"
+    return f"{number:.2f}{suffix}"
+
+
+def _filters(filters):
+    names = {"min_days": "minimum days", "max_days": "maximum days",
+             "min_cushion_pct": "minimum cushion (%)", "max_prob_called": "maximum ITM probability (fraction)",
+             "min_liquidity": "minimum liquidity", "underlying": "stock", "expiry": "expiry"}
+    parts = [f"{label} {filters[key]}" for key, label in names.items() if filters.get(key) is not None]
+    if filters.get("holdings_only"):
+        parts.append("my holdings")
+    if filters.get("include_flagged"):
+        parts.append("including blocked rows")
+    return ", ".join(parts)
+
+
+def _cutoff(run):
+    return datetime.fromisoformat(run["input_cutoff"]).astimezone(IST).strftime("%d %b %Y, %H:%M:%S")
+
+
 def assert_numbers_grounded(answer: str, result: dict) -> list[str]:
-    """Check numeric tokens against the evidence and its display precision."""
+    """Allow exact evidence dates, raw counts and metrics at their display precision."""
     run = result.get("run") or {}
     allowed = set()
     if run.get("input_cutoff"):
-        cutoff = datetime.fromisoformat(run["input_cutoff"]).astimezone(IST)
-        allowed.update(re.findall(r"\d+", cutoff.strftime("%d %b %Y, %H:%M:%S")))
+        answer = answer.replace(_cutoff(run), "")
+    filters = result.get("filters", {})
+    for key in ("expiry", "underlying"):
+        if filters.get(key):
+            answer = answer.replace(str(filters[key]), "")
+    for key in ("min_days", "max_days", "min_cushion_pct", "max_prob_called", "min_liquidity"):
+        if filters.get(key) is not None:
+            allowed.add(str(filters[key]))
     coverage = run.get("coverage", {})
-    allowed.update(str(coverage.get(key, 0)) for key in ("ranked", "candidates", "flagged"))
+    for key in ("ranked", "candidates", "flagged", "soft_flagged", "blocked"):
+        if coverage.get(key) is not None:
+            allowed.add(str(coverage[key]))
+    allowed.update(map(str, run.get("filter_exclusions", {}).values()))
     for row in run.get("opportunities", []):
-        allowed.update(re.findall(r"\d+", row["expiry"] + " " + row["underlying"]))
+        answer = answer.replace(str(row["expiry"]), "").replace(row["underlying"], "")
         metrics = row["metrics"]
         allowed.add(str(metrics["strike"]))
-        for key in ("gross_premium_yield_pct", "annualized_yield_pct", "if_called_return_pct"):
+        for key in ("gross_premium_yield_pct", "annualized_yield_pct", "if_called_return_pct",
+                    "risk_adjusted_yield", "downside_cushion_pct", "prob_called", "iv", "liquidity_score"):
             if metrics.get(key) is not None:
-                allowed.add(format(Decimal(metrics[key]), ".2f"))
-    return [token for token in re.findall(r"(?<!\d)-?\d+(?:\.\d+)?", answer) if token not in allowed]
+                allowed.add(_display(metrics, key).rstrip("%"))
+    return [token for token in re.findall(r"[-+]?\d+(?:\.\d+)?", answer) if token not in allowed]
 
 
 def ranking_answer(query, result):
-    metric = result["metric_definitions"][query.sort_by]["label"]
+    metric = result["metric_definitions"][query.sort_by]["label"].lower()
     run = result["run"]
     if not run:
-        return f"No completed Covered Call ranking is available for {metric.lower()}."
-    cutoff = datetime.fromisoformat(run["input_cutoff"]).astimezone(IST)
+        return f"No completed Covered Call ranking is available for {metric}."
     coverage = run["coverage"]
-    ranked = coverage.get("ranked", 0)
-    candidates = coverage.get("candidates", 0)
-    flagged = coverage.get("flagged", 0)
-    match = next((row for row in run["opportunities"] if not row["flags"]
-                  and row["metrics"].get(query.sort_by) is not None), None)
-    state = STATE.get(result["ranking_state"], "Current ranking freshness is unavailable.")
-    observation = f"Saved as of {cutoff:%d %b %Y, %H:%M:%S} IST. {ranked} of {candidates} candidates ranked, {flagged} flagged across the run."
-    if match is None:
-        result_text = f"No eligible calls with a usable {metric.lower()} matched the requested filters."
+    lines = [STATE.get(result["ranking_state"], "Current ranking freshness is unavailable."),
+             f"Saved as of {_cutoff(run)} IST. {coverage.get('ranked', 'Unknown')} of "
+             f"{coverage.get('candidates', 'unknown')} candidates ranked, "
+             f"{coverage.get('soft_flagged', 'unknown')} with warnings, "
+             f"{coverage.get('blocked', 'unknown')} blocked across the run."]
+    filters = _filters(result.get("filters", {}))
+    if filters:
+        lines.append(f"Filters: {filters}.")
+    excluded = run.get("filter_exclusions", {})
+    if excluded:
+        lines.append("Filtered out: " + ", ".join(f"{key.replace('_', ' ')} {n}" for key, n in excluded.items()) + ".")
+    direction = "Lowest" if query.sort_by == "prob_called" else "Highest"
+    rows = [row for row in run["opportunities"] if not row.get("blocked") and BLOCKING_FLAGS.isdisjoint(row["flags"])
+            and row["metrics"].get(query.sort_by) is not None]
+    if not rows:
+        lines.append(f"No eligible calls with a usable {metric} matched the requested filters.")
     else:
-        value = Decimal(str(match["metrics"][query.sort_by]))
-        result_text = (
-            f"Highest {metric.lower()} in this query: {match['underlying']}, "
-            f"₹{match['metrics']['strike']} strike, {match['expiry']} expiry, {value:.2f}% before costs."
-        )
-    sentences = [state, observation, result_text]
-    if query.sort_by == "annualized_yield_pct":
-        sentences.append("Simple annualization compares different times to expiry. It scales the observed premium yield to a year.")
-    return " ".join(sentences)
+        lines.append(f"{direction} {metric} before costs:")
+    for row in rows[:5]:
+        metrics = row["metrics"]
+        facts = [f"{row['underlying']}, ₹{metrics['strike']} strike, {row['expiry']} expiry",
+                 _display(metrics, query.sort_by)]
+        for key, label in (("annualized_yield_pct", "annualized yield"), ("downside_cushion_pct", "cushion"),
+                           ("prob_called", "risk-neutral ITM probability"), ("iv", "IV"), ("liquidity_score", "liquidity")):
+            if key != query.sort_by:
+                facts.append(f"{label} {_display(metrics, key)}")
+        reason = metrics.get("iv_reason") or metrics.get("reason")
+        if reason:
+            facts.append(reason.replace("_", " "))
+        facts.extend(flag.replace("_", " ") for flag in row["flags"])
+        lines.append(", ".join(facts) + ".")
+    if rows:
+        lines.append("Simple annualization scales the observed premium yield to a year. The model excludes dividends.")
+    return "\n".join(lines)

@@ -61,7 +61,7 @@ def stream_plan(rows, spots, entitlement):
     equity_symbols = {r["underlying"] for r in cash}
     calls = defaultdict(list)
     for row in rows:
-        if row["option_type"] == "CE" and row["underlying"] in equity_symbols:
+        if row.get("option_type") == "CE" and row["underlying"] in equity_symbols:
             calls[row["underlying"]].append(row)
     queues = deque()
     for symbol, candidates in sorted(calls.items()):

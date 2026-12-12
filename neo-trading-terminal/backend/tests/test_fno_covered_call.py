@@ -124,3 +124,24 @@ def test_blocked_and_soft_rows():
         rows.extend(candidates)
     view = page({"opportunities": rows}, 0, 5, None, None, "annualized_yield_pct", False)
     assert [row["flags"] for row in view["opportunities"]] == [["wide_spread"]]
+
+
+def test_adjusted_yield_and_missing_inputs():
+    rows, _, _ = covered_call_candidates(fixtures(dict(VALID, ask="21.5")), [], NOW, CLOSE, AGE, 6.5)
+    metrics = rows[0]["metrics"]
+    assert Decimal(metrics["liquidity_score"]) == 50
+    expected = Decimal(metrics["annualized_yield_pct"]) * (1 - Decimal(metrics["prob_called"])) / 2
+    assert Decimal(metrics["risk_adjusted_yield"]) == expected
+    rows, _, _ = covered_call_candidates(fixtures(VALID), [], NOW, CLOSE, AGE)
+    assert rows[0]["metrics"]["risk_adjusted_yield"] is None
+
+
+def test_stream_priority_is_distinct_from_observed_rest_quotes():
+    stock, call = fixtures(VALID)
+    other = dict(call, id="other", strike=Decimal("1200"), quote_source="rest")
+    rows, coverage, _ = covered_call_candidates([stock, call, other], [], NOW, CLOSE, AGE, stream_budget=2)
+    assert len(rows) == 2
+    assert coverage["universe"]["budget"] == 2
+    assert coverage["universe"]["contracts_covered"] == 1
+    assert coverage["universe"]["symbols_covered"] == 1
+    assert coverage["universe"]["observed_calls"] == 2

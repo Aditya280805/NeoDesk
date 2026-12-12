@@ -1,11 +1,12 @@
 """Deterministic Covered Call calculations over saved NSE observations."""
 import math
-from app.terminal.quant_pricing import _cdf, black76, implied_volatility
 from collections import Counter, defaultdict
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation, localcontext
 
 from app.terminal.catalogue import IST
+from app.terminal.fno_universe import stream_plan
+from app.terminal.quant_pricing import _cdf, black76, implied_volatility
 from app.terminal.quant_compliance import published_mwpl_status
 
 BLOCKING_FLAGS = frozenset({
@@ -83,7 +84,7 @@ def _analysis_quote(row):
                 exchange_timestamp=row['observed_at'].isoformat() if row.get('observed_at') else None)
 
 
-def covered_call_candidates(instruments, banned_symbols, cutoff, expiry_session_close, max_age, rate_percent=None):
+def covered_call_candidates(instruments, banned_symbols, cutoff, expiry_session_close, max_age, rate_percent=None, stream_budget=None):
     stocks = defaultdict(list)
     for row in instruments:
         if row["kind"] == "EQUITY" and row["segment"] == "nse_cm":
@@ -195,8 +196,21 @@ def covered_call_candidates(instruments, banned_symbols, cutoff, expiry_session_
             legs=[dict(instrument_id=stock["id"], quantity=lot, side="long"),
                   dict(instrument_id=call["id"], quantity=lot, side="short")],
         ))
+    # REST also sweeps contracts outside the stream priority set.
     observed = [row for row in opportunities if row["metrics"]["call_quote_at"]]
-    coverage["universe"] = dict(budget=3000, expiries=2, strike_band="spot..+15%",
-                                symbols_covered=len({row["underlying"] for row in observed}),
-                                contracts_covered=len(observed))
+    universe = dict(budget=stream_budget, budget_cap=3000, expiries=2, strike_band="spot..+15%",
+                    symbols_covered=None, contracts_covered=None, observed_calls=len(observed))
+    if stream_budget is not None:
+        spots = {symbol: _number((items[0].get("payload") or {}).get("ltp"))
+                 for symbol, items in stocks.items() if len(items) == 1 and _fresh(items[0], cutoff, max_age)}
+        valid_calls = {row["metrics"]["call_contract_id"] for row in opportunities}
+        stream_inputs = [row for row in instruments if row["kind"] == "EQUITY" or row["id"] in valid_calls]
+        selected, _ = stream_plan(stream_inputs, spots, stream_budget)
+        ids = {item["id"] for item in selected}
+        priority = [row for row in observed if row["metrics"]["call_contract_id"] in ids]
+        universe.update(symbols_covered=len({row["underlying"] for row in priority}),
+                        contracts_covered=len(priority))
+    else:
+        universe["reason"] = "stream_budget_unavailable"
+    coverage["universe"] = universe
     return opportunities, dict(coverage), dict(exclusions)

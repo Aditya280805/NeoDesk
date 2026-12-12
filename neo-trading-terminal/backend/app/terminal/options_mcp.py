@@ -336,7 +336,8 @@ class OptionsMCP:
                 max_prob_called: str | None = None, min_liquidity: int | None = None, holdings_only: bool = False,
                 limit: int = 10, run_id: str | None = None, include_flagged: bool = False,
             ) -> dict:
-                """Read the request-bound saved Covered Call results and coverage using one ranked query."""
+                """Read covered calls by yield, cushion or ITM probability. Filter by days, cushion percent,
+                probability fraction, liquidity score and available holdings in one request-bound query."""
                 try:
                     query = RankingQuery(strategy_key=strategy_key, underlying=underlying, expiry=expiry,
                                          min_days=min_days, max_days=max_days, min_cushion_pct=min_cushion_pct,

@@ -1,11 +1,11 @@
 """Persistence for versioned strategy runs and their ordered contract legs."""
 from decimal import Decimal
-from app.terminal.fno_covered_call import BLOCKING_FLAGS
 from uuid import uuid4
 
-from app.terminal.fno_store import REFRESH_CHANNEL
-
 from psycopg.types.json import Jsonb
+
+from app.terminal.fno_covered_call import BLOCKING_FLAGS
+from app.terminal.fno_store import REFRESH_CHANNEL
 
 
 def list_definitions(db):
@@ -94,8 +94,9 @@ def read_completed_page(db, strategy_key, *, run_id=None, offset=0, limit=50,
         raise ValueError("Invalid strategy return sort")
     return _read_run(db, run_id, strategy_key, offset=offset, limit=limit,
                      include_flagged=include_flagged, underlying=underlying, expiry=expiry, sort_by=sort_by,
-                   min_days=min_days, max_days=max_days, min_cushion_pct=min_cushion_pct,
-                   max_prob_called=max_prob_called, min_liquidity=min_liquidity, holdings_only=holdings_only, holdings=holdings)
+                     min_days=min_days, max_days=max_days, min_cushion_pct=min_cushion_pct,
+                     max_prob_called=max_prob_called, min_liquidity=min_liquidity,
+                     holdings_only=holdings_only, holdings=holdings)
 
 
 def read_completed_opportunity(db, strategy_key, run_id, opportunity_id):
@@ -107,8 +108,8 @@ def read_completed_opportunity(db, strategy_key, run_id, opportunity_id):
 
 def _read_run(db, run_id, strategy_key=None, *, offset=0, limit=None, include_flagged=True,
               opportunity_id=None, underlying=None, expiry=None, sort_by=RETURN_METRICS[0],
-                         min_days=7, max_days=None, min_cushion_pct=None, max_prob_called=None,
-                         min_liquidity=None, holdings_only=False, holdings=None):
+              min_days=7, max_days=None, min_cushion_pct=None, max_prob_called=None,
+              min_liquidity=None, holdings_only=False, holdings=None):
     run = db.execute("""
         WITH selected AS (
             SELECT * FROM fno.strategy_runs

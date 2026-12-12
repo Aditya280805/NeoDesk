@@ -27,6 +27,8 @@ def run_covered_call(dsn, session_date, expiry_session_close, max_age, rate_perc
             if cutoff.astimezone(IST).date() != session_date or cutoff >= expiry_session_close:
                 return None
             ban = load_ban_report(db, session_date)
+            health = db.execute("SELECT details FROM fno.collector_health").fetchone()
+            stream_budget = health["details"].get("stream_budget") if health else None
             rows = db.execute("""
                 SELECT i.*, q.order_at, q.observed_at, q.payload, q.source AS quote_source
                 FROM fno.instruments i LEFT JOIN fno.quotes_latest q
@@ -37,7 +39,7 @@ def run_covered_call(dsn, session_date, expiry_session_close, max_age, rate_perc
         try:
             banned_symbols = ban["banned_symbols"] if ban else None
             opportunities, coverage, exclusions = covered_call_candidates(
-                rows, banned_symbols, cutoff, expiry_session_close, max_age, rate_percent
+                rows, banned_symbols, cutoff, expiry_session_close, max_age, rate_percent, stream_budget
             )
             coverage["mwpl_evidence"] = ({
                 "source_url": ban["source_url"], "effective_session": ban["effective_session"].isoformat(),

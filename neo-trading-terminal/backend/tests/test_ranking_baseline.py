@@ -42,7 +42,25 @@ def test_ranking_replay_and_number_guard():
     from app.terminal.fno_ranking_answer import assert_numbers_grounded
 
     report = options_evals.ranking_replay()
-    assert report["passed"] == report["total"] == 6, report
+    assert report["passed"] == report["total"] == 12, report
     assert report["model_evaluated"] is False
     result = {"run": options_evals.load_ranking_run()}
     assert assert_numbers_grounded("Yield 4.00%, invented 9876.54%", result) == ["9876.54"]
+
+
+def test_top_five_grounding_with_soft_flags():
+    from app.terminal.fno_ranking_answer import assert_numbers_grounded, ranking_answer
+
+    query = rankings.RankingQuestion(message="best covered calls under 30 days on my holdings").ranking_query()
+    run = options_evals.load_ranking_run()
+    row = run["opportunities"][0]
+    run["opportunities"] = [dict(row, underlying=name, flags=["wide_spread"])
+                            for name in ("ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX")]
+    result = dict(run=run, filters=query.model_dump(mode="json"), ranking_state="partial",
+                  metric_definitions=rankings.METRICS)
+    answer = ranking_answer(query, result)
+    assert "FIVE," in answer and "SIX," not in answer
+    assert "40.00%" in answer and "32.00%" in answer and "wide spread" in answer
+    assert "30" in answer and "holdings" in answer
+    assert not assert_numbers_grounded(answer, result)
+    assert assert_numbers_grounded(answer.replace("40.00%", "99.87%"), result) == ["99.87"] * 5

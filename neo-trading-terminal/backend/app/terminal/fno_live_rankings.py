@@ -1,5 +1,5 @@
 """Read-only strategy calculations with a bounded, process-local page cache."""
-from collections import deque
+from collections import Counter, deque
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 from threading import Lock
@@ -19,7 +19,8 @@ def snapshot(db, dsn, definition, now, market, run_id=None, rate_percent=None):
         if definition["strategy_key"] != "covered_call":
             return None
         for source, created, run in reversed(_recent):
-            if source == dsn and (run["id"] == run_id or (run_id is None and run.get("rate_percent") == rate_percent and monotonic() - created < 60)):
+            reusable = run_id is None and run.get("rate_percent") == rate_percent and monotonic() - created < 60
+            if source == dsn and (run["id"] == run_id or reusable):
                 return run
         if run_id:
             return None
@@ -44,7 +45,7 @@ def snapshot(db, dsn, definition, now, market, run_id=None, rate_percent=None):
                 close = reported_close
         candidates, coverage, exclusions = covered_call_candidates(
             rows, ban["banned_symbols"] if ban else None, now, close,
-            timedelta(seconds=market["freshness_seconds"]), rate_percent)
+            timedelta(seconds=market["freshness_seconds"]), rate_percent, market.get("stream_budget"))
         coverage["mwpl_evidence"] = {k: ban[k] for k in ("source_url", "effective_session", "retrieved_at", "content_sha256")} if ban else None
         for row in candidates:
             row.update(id=str(uuid4()), expiry=row["expiry"].isoformat())
@@ -60,8 +61,6 @@ def snapshot(db, dsn, definition, now, market, run_id=None, rate_percent=None):
 def page(run, offset, limit, underlying, expiry, sort_by, include_flagged, *,
          min_days=7, max_days=None, min_cushion_pct=None, max_prob_called=None,
          min_liquidity=None, holdings_only=False, holdings=None):
-    from collections import Counter
-
     excluded = Counter()
     rows = []
     limits = [

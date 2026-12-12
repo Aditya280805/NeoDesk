@@ -36,6 +36,7 @@ class FnoReadService:
                 state = "live" if fresh == eligible else "partial"
         return {
             "source": "kotak",
+            "stream_budget": details.get("stream_budget"),
             "state": state,
             "session_state": session_state,
               "session_close": details.get("session_close"),
