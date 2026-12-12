@@ -274,15 +274,17 @@ def resolve_draft(dataset, draft, *, dataset_id):
         return {'request': None, 'entries': [], 'skipped': skipped, 'issues': issues, 'assumptions': assumptions}
     capital = draft.initial_capital_inr
     if capital is None:
-        # Unassigned shares stay in inventory and each cycle buys again, so cover every cycle's purchase.
-        need = sum(_num(e['stock_ask']) * e['quantity'] + (_num(e['put_ask']) * e['quantity'] if 'put_ask' in e else 0) for e in entries)
-        capital = (need * Decimal('1.05') / 1000).to_integral_value(rounding=ROUND_CEILING) * 1000
-        assumptions.append(f'Initial capital ₹{capital} covers buying the stock{" and put" if draft.kind == "collar" else ""} in every cycle, plus 5%. Shares not called away are kept, not reused.')
+        # Rolling covered call: the shares are bought once and reused; only shares called away are bought back.
+        # Cover the most expensive single cycle (stock plus any put), plus 10% for buying back above the strike.
+        need = max(_num(e['stock_ask']) * e['quantity'] + (_num(e['put_ask']) * e['quantity'] if 'put_ask' in e else 0) for e in entries)
+        capital = (need * Decimal('1.10') / 1000).to_integral_value(rounding=ROUND_CEILING) * 1000
+        assumptions.append(f'Initial capital ₹{capital} covers one position of shares{" and puts" if draft.kind == "collar" else ""} at the most expensive cycle, plus 10%. '
+                           'The shares are bought once and reused each cycle; shares called away are bought back at the next entry.')
     if draft.cost_source == ZERO_COST_SOURCE:
         assumptions.append('No costs were given, so fees and slippage are zero. Results will look better than real trading.')
     end = max(window_end, max(e['settlement_at'] for e in entries))
     request = {
-        'dataset_id': str(dataset_id), 'kind': draft.kind, 'mode': 'hypothetical',
+        'dataset_id': str(dataset_id), 'kind': draft.kind, 'mode': 'hypothetical', 'stock_policy': 'top_up',
         'entries': [{'decision_at': e['decision_at'], 'stock_contract_id': e['stock_contract_id'], 'call_contract_id': e['call_contract_id'],
                      **({'put_contract_id': e['put_contract_id']} if 'put_contract_id' in e else {}), 'quantity': e['quantity']} for e in entries],
         'start': min(window_start, _when(entries[0]['decision_at']).astimezone(timezone.utc).isoformat()),

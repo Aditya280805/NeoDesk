@@ -371,3 +371,34 @@ def test_run_endpoint_rechecks_the_schedule_and_saves_a_trimmed_snapshot(tmp_pat
     assert service.get(7, started.json()['id'])['status'] == 'completed'
     del app.state.nse_archive
     assert client.post('/api/options-platform/strategy-drafts/resolve', json=draft, headers={'Owner': '7'}).status_code == 503
+
+
+def test_top_up_reuses_held_shares_and_only_buys_back_what_was_called_away():
+    from app.terminal.options_backtest import run_backtest
+    dataset = make_dataset()
+    resolution = resolve_draft(dataset, StrategyDraft(kind='covered_call', underlying_id='STK'), dataset_id='00000000-0000-0000-0000-000000000001')
+    request = resolution['request']
+    assert request['stock_policy'] == 'top_up'
+    qty = request['entries'][0]['quantity']
+
+    def stock_buys(report):
+        return [int(t['legs'][0]['quantity']) for t in report['trades'] if t['legs'] and t['legs'][0]['contract_id'] == 'STK']
+
+    rolling = run_backtest(dataset, request)
+    each = run_backtest(dataset, {**request, 'stock_policy': 'buy_each_cycle', 'initial_capital': str(int(float(request['initial_capital'])) * 3)})
+    called = {r['contract_id'] for r in rolling['cash_ledger'] if r['kind'] == 'physical_delivery'}
+    # Rolling: first cycle buys a full position; later cycles buy only after a call-away.
+    assert stock_buys(rolling)[0] == qty and len(stock_buys(rolling)) == 1 + len([c for c in called if c != request['entries'][-1]['call_contract_id']])
+    assert max(int(float(p['inventory'].get('STK', '0'))) for p in rolling['equity_curve']) <= qty
+    # Buying every cycle keeps unassigned shares, so holdings pile up beyond one position.
+    assert len(stock_buys(each)) == len(request['entries'])
+    assert max(int(float(p['inventory'].get('STK', '0'))) for p in each['equity_curve']) > qty or not set(called) ^ {e['call_contract_id'] for e in request['entries']}
+    assert 'bought once and reused' in ' '.join(resolution['assumptions'])
+
+
+def test_top_up_is_only_for_hypothetical_purchases():
+    from app.terminal.options_history_contracts import BacktestRequest
+    dataset = make_dataset()
+    request = resolve_draft(dataset, StrategyDraft(kind='covered_call', underlying_id='STK'), dataset_id='00000000-0000-0000-0000-000000000001')['request']
+    with pytest.raises(ValidationError):
+        BacktestRequest.model_validate({**request, 'mode': 'owned', 'initial_inventory': [{'contract_id': 'STK', 'quantity': 100, 'acquisition_cost_per_unit': '900'}]})

@@ -132,25 +132,39 @@ class HistoricalEngine:
         slip=cost.slippage_per_unit
         prices=[num(quote['bid' if i==1 else 'ask'])+(-slip if i==1 else slip) for i,quote in enumerate(quotes)] if quotes else []
         if any(price<0 for price in prices):qty=0
-        leg_count=len(ids)-(1 if self.request.mode=='owned' else 0)
+        hypothetical=self.request.mode=='hypothetical'
+        held=num(s['inventory'].get(ids[0],'0'))
+        def stock_buy(n):
+            # Rolling covered call: shares already held are reused; only the shortfall is bought.
+            if not hypothetical:return 0
+            return max(0,n-int(held)) if self.request.stock_policy=='top_up' else n
+        max_legs=len(ids)-(0 if hypothetical else 1)
         if qty:
             # Require cash to fund purchases before using premium proceeds.
-            buy_per_unit=(prices[0] if self.request.mode=='hypothetical' else ZERO)+(prices[2] if len(ids)==3 else ZERO)
-            available=max(ZERO,num(s['cash'])-cost.opening_fee_inr*leg_count)
-            if buy_per_unit>0:qty=min(qty,int(available/buy_per_unit)//lots*lots)
+            available=max(ZERO,num(s['cash'])-cost.opening_fee_inr*max_legs)
+            def need(n):return stock_buy(n)*(prices[0] if hypothetical else ZERO)+(n*prices[2] if len(ids)==3 else ZERO)
+            if need(qty)>available:
+                per_lot=need(lots)
+                qty=min(qty,int(available/per_lot)*lots) if per_lot>0 else qty
+                while qty and need(qty)>available:qty-=lots
         trade=dict(index=p['index'],decision_at=e['decision_at'],filled_at=at,quantity=qty,requested_quantity=q,unfilled_quantity=q-qty,status='filled' if qty==q else 'partial' if qty else 'no_fill',legs=[])
         s['trades'].append(trade)
         if not qty:return
+        bought=stock_buy(qty)
+        traded=0
         for i,id in enumerate(ids):
-            if i==0 and self.request.mode=='owned':continue
+            n=bought if i==0 else qty
+            if not n:continue
             direction=-1 if i==1 else 1
-            s['inventory'][id]=text(num(s['inventory'].get(id,'0'))+direction*qty)
-            amount=-direction*qty*prices[i]
+            s['inventory'][id]=text(num(s['inventory'].get(id,'0'))+direction*n)
+            amount=-direction*n*prices[i]
             self._cash(s,at,amount,'fill',id)
-            trade['legs'].append(dict(contract_id=id,side='sell' if direction<0 else 'buy',quantity=qty,price=text(prices[i])))
+            trade['legs'].append(dict(contract_id=id,side='sell' if direction<0 else 'buy',quantity=n,price=text(prices[i])))
+            traded+=1
+        leg_count=traded
         fees=cost.opening_fee_inr*leg_count
         self._cash(s,at,-fees,'opening_fees');s['total_fees']=text(num(s['total_fees'])+fees)
-        s['slippage_cost']=text(num(s['slippage_cost'])+slip*qty*leg_count)
+        s['slippage_cost']=text(num(s['slippage_cost'])+slip*(bought+qty*(len(ids)-1)))
         basis=num(s['initial_basis'][ids[0]]) if self.request.mode=='owned' else prices[0]
         metrics=_metrics(Decimal(qty),basis,num(p['terms'][1]['strike']),prices[1],num(p['terms'][2]['strike']) if len(ids)==3 else None,prices[2] if len(ids)==3 else ZERO,fees+cost.expiry_fee_inr*(len(ids)-1),self.request.initial_capital,'historical fills')
         option_cash=Decimal(qty)*(prices[1]-(prices[2] if len(ids)==3 else ZERO))-fees

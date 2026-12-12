@@ -82,6 +82,8 @@ class BacktestRequest(FrozenContract):
     initial_inventory:Annotated[tuple[InitialInventory,...],Field(max_length=100)]=()
     costs:HistoricalCosts
     fill_policy:Literal['depth_required','assume_unlimited_depth']='depth_required'
+    # top_up: hold one position of shares and buy only what was called away (a rolling covered call).
+    stock_policy:Literal['buy_each_cycle','top_up']='buy_each_cycle'
     quote_max_age_seconds:Annotated[int,Field(strict=True,ge=1,le=86400)]
     valuation_times:Annotated[tuple[AwareDatetime,...],Field(max_length=10000)]=()
     @model_validator(mode='after')
@@ -89,6 +91,7 @@ class BacktestRequest(FrozenContract):
         if self.start>=self.end or self.initial_capital<=0:raise ValueError('Positive capital and ordered range required')
         if self.mode=='hypothetical' and self.initial_inventory:raise ValueError('Hypothetical has no initial inventory')
         if self.mode=='owned' and not self.initial_inventory:raise ValueError('Owned requires explicit initial inventory')
+        if self.stock_policy=='top_up' and self.mode!='hypothetical':raise ValueError('Top-up applies to hypothetical stock purchases')
         if len({x.contract_id for x in self.initial_inventory})!=len(self.initial_inventory):raise ValueError('Duplicate inventory')
         if list(self.entries)!=sorted(self.entries,key=lambda x:x.decision_at) or len({x.decision_at for x in self.entries})!=len(self.entries):raise ValueError('Ordered distinct decisions required')
         for e in self.entries:
