@@ -1,0 +1,95 @@
+[
+  {
+    "id": "default",
+    "question": "best covered calls",
+    "filters": {},
+    "expected": {
+      "sort_by": "gross_premium_yield_pct",
+      "underlying": null,
+      "include_flagged": false,
+      "limit": 10
+    },
+    "answer_patterns": [
+      "gross premium yield",
+      "BETA, ₹1100 strike, 2026-12-29 expiry, 4\\.00%"
+    ]
+  },
+  {
+    "id": "annualized",
+    "question": "highest annualized yield",
+    "filters": {},
+    "expected": {
+      "sort_by": "annualized_yield_pct",
+      "underlying": null,
+      "include_flagged": false,
+      "limit": 10
+    },
+    "answer_patterns": [
+      "simple annualized yield",
+      "ALPHA, ₹1050 strike, 2026-12-01 expiry, 104\\.29%"
+    ]
+  },
+  {
+    "id": "annualised",
+    "question": "annualised covered calls",
+    "filters": {},
+    "expected": {
+      "sort_by": "annualized_yield_pct",
+      "underlying": null,
+      "include_flagged": false,
+      "limit": 10
+    },
+    "answer_patterns": [
+      "simple annualized yield",
+      "ALPHA, ₹1050 strike, 2026-12-01 expiry, 104\\.29%"
+    ]
+  },
+  {
+    "id": "called",
+    "question": "return if called",
+    "filters": {},
+    "expected": {
+      "sort_by": "if_called_return_pct",
+      "underlying": null,
+      "include_flagged": false,
+      "limit": 10
+    },
+    "answer_patterns": [
+      "gross if-called return",
+      "BETA, ₹1100 strike, 2026-12-29 expiry, 14\\.00%"
+    ]
+  },
+  {
+    "id": "assigned",
+    "question": "if assigned",
+    "filters": {},
+    "expected": {
+      "sort_by": "if_called_return_pct",
+      "underlying": null,
+      "include_flagged": false,
+      "limit": 10
+    },
+    "answer_patterns": [
+      "gross if-called return",
+      "BETA, ₹1100 strike, 2026-12-29 expiry, 14\\.00%"
+    ]
+  },
+  {
+    "id": "override",
+    "question": "annualized yield for Alpha",
+    "filters": {
+      "underlying": "alpha",
+      "sort_by": "gross_premium_yield_pct"
+    },
+    "expected": {
+      "sort_by": "gross_premium_yield_pct",
+      "underlying": "ALPHA",
+      "include_flagged": false,
+      "limit": 10
+    },
+    "answer_patterns": [
+      "gross premium yield",
+      "ALPHA, ₹1050 strike, 2026-12-01 expiry, 2\\.00%"
+    ]
+  }
+]

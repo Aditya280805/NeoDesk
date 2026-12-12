@@ -1,4 +1,5 @@
 """Render a saved ranking answer without inventing numbers or recalculating returns."""
+import re
 from datetime import datetime
 from decimal import Decimal
 
@@ -10,6 +11,25 @@ STATE = {
     "stale": "This ranking is stale. The figures describe the saved run.",
     "market_closed": "The market is closed. These are the last saved results.",
 }
+
+
+def assert_numbers_grounded(answer: str, result: dict) -> list[str]:
+    """Check numeric tokens against the evidence and its display precision."""
+    run = result.get("run") or {}
+    allowed = set()
+    if run.get("input_cutoff"):
+        cutoff = datetime.fromisoformat(run["input_cutoff"]).astimezone(IST)
+        allowed.update(re.findall(r"\d+", cutoff.strftime("%d %b %Y, %H:%M:%S")))
+    coverage = run.get("coverage", {})
+    allowed.update(str(coverage.get(key, 0)) for key in ("ranked", "candidates", "flagged"))
+    for row in run.get("opportunities", []):
+        allowed.update(re.findall(r"\d+", row["expiry"] + " " + row["underlying"]))
+        metrics = row["metrics"]
+        allowed.add(str(metrics["strike"]))
+        for key in ("gross_premium_yield_pct", "annualized_yield_pct", "if_called_return_pct"):
+            if metrics.get(key) is not None:
+                allowed.add(format(Decimal(metrics[key]), ".2f"))
+    return [token for token in re.findall(r"(?<!\d)-?\d+(?:\.\d+)?", answer) if token not in allowed]
 
 
 def ranking_answer(query, result):

@@ -45,6 +45,18 @@ Known gaps: no puts are collected (`fno_universe.py:64`, `fno_collector.py:169` 
 3. Add the R6 ranking-replay eval mode with 6 baseline cases on the *current* behaviour, so later changes show up as diffs.
 **Commit:** `test: regression baseline for covered-call ranking, positions and ranking evals`
 
+#### Phase 0 results, 12 December 2026
+
+After Phase 0, backend pytest passed 984 tests with zero failures and 12 skips. All 12 require a disposable PostgreSQL database. The rerun used `-rs -p no:cacheprovider` to show skip reasons and avoid local cache write errors.
+
+At code revision `1c32e10`, backend pytest recorded 980 passed, 12 skipped and two pytest cache warnings. Frontend tests recorded 110 passed. Both suites had zero failures.
+
+The deployed route in the source tree is `/api/options-platform/strategies/covered_call/yields`. Its regression test uses the real router and paging logic with synthetic data. The current default is gross premium yield, with flagged rows hidden. The six ranking cases cover the default, both annualization spellings, if-called and assignment wording, and an explicit sort and symbol override.
+
+Run `.venv\Scripts\python -m app.terminal.options_evals --mode ranking-replay` from backend. Both the ranking replay and default offline replay passed 6/6. These runs use local fixtures. The holdings and days chat check depends on Phase 1 filters and the Phase 2 table.
+
+Frontend tests passed 111/111 with the Positions check. Lint passed. Next.js 16.4.1 stopped the first build with a security advisory. The same build passed on retry. The dependency advisory remains open.
+
 ## Harness rules (apply to EVERY task; reviewers check these)
 
 | # | Rule | How it's enforced |

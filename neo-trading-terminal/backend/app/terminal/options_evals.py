@@ -346,14 +346,53 @@ async def broker_smoke(base_url, scope="chain"):
     return report
 
 
+def load_ranking_run():
+    return json.loads((DATA / "fixtures" / "ranking_run.json").read_text(encoding="utf-8"))
+
+
+def ranking_replay():
+    from .fno_live_rankings import page
+    from .fno_ranking_answer import assert_numbers_grounded, ranking_answer
+    from .fno_ranking_read import METRICS, RankingQuestion
+
+    run = load_ranking_run()
+    cases = json.loads((DATA / "ranking_cases.json").read_text(encoding="utf-8"))
+    results = []
+    for case in cases:
+        query = RankingQuestion(message=case["question"], **case["filters"]).ranking_query()
+        actual = query.model_dump(mode="json")
+        failures = [f"{key}: expected {value}, got {actual[key]}"
+                    for key, value in case["expected"].items() if actual[key] != value]
+        rows = page(run, 0, query.limit, query.underlying, query.expiry,
+                    query.sort_by, query.include_flagged)
+        result = dict(run=rows, metric_definitions=METRICS, ranking_state="stale")
+        answer = ranking_answer(query, result)
+        for pattern in case["answer_patterns"]:
+            if not re.search(pattern, answer):
+                failures.append(f"Missing pattern: {pattern}")
+        for token in assert_numbers_grounded(answer, result):
+            failures.append(f"Unsupported number: {token}")
+        results.append(dict(id=case["id"], passed=not failures, failures=failures,
+                            query=actual, answer=answer))
+    return dict(scope="ranking", mode="ranking-replay", model_evaluated=False,
+                dataset_version="ranking.v1", rubric_version="ranking.v1",
+                total=len(results), passed=sum(row["passed"] for row in results), results=results)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--mode', choices=('offline', 'live-model', 'live-broker'), default='offline')
+    parser.add_argument('--mode', choices=('offline', 'ranking-replay', 'live-model', 'live-broker'), default='offline')
     parser.add_argument('--scope', choices=('chain', 'portfolio', 'portfolio-risk'), default='chain')
     parser.add_argument('--base-url', default='http://127.0.0.1:8000')
     args = parser.parse_args()
     try:
-        report = asyncio.run(broker_smoke(args.base_url, args.scope) if args.mode == 'live-broker' else portfolio_risk_replay(args.mode) if args.scope == 'portfolio-risk' else portfolio_replay(args.mode) if args.scope == 'portfolio' else replay(args.mode))
+        if args.mode == "ranking-replay":
+            report = ranking_replay()
+        elif args.mode == "live-broker":
+            report = asyncio.run(broker_smoke(args.base_url, args.scope))
+        else:
+            runners = {"chain": replay, "portfolio": portfolio_replay, "portfolio-risk": portfolio_risk_replay}
+            report = asyncio.run(runners[args.scope](args.mode))
     except ValueError as error:
         parser.error(str(error))
     except Exception:

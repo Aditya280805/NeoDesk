@@ -1,0 +1,54 @@
+{
+  "strategy_key": "covered_call",
+  "source": "offline-fixture",
+  "calculator_version": "covered_call.1",
+  "input_cutoff": "2026-11-24T05:00:00+00:00",
+  "coverage": {
+    "ranked": 2,
+    "flagged": 1,
+    "candidates": 3
+  },
+  "exclusion_counts": {
+    "wide_spread": 1
+  },
+  "opportunities": [
+    {
+      "underlying": "ALPHA",
+      "expiry": "2026-12-01",
+      "flags": [],
+      "metrics": {
+        "call_contract_id": "ALPHA-CE",
+        "strike": "1050",
+        "gross_premium_yield_pct": "2",
+        "annualized_yield_pct": "104.285714",
+        "if_called_return_pct": "7"
+      }
+    },
+    {
+      "underlying": "BETA",
+      "expiry": "2026-12-29",
+      "flags": [],
+      "metrics": {
+        "call_contract_id": "BETA-CE",
+        "strike": "1100",
+        "gross_premium_yield_pct": "4",
+        "annualized_yield_pct": "41.714286",
+        "if_called_return_pct": "14"
+      }
+    },
+    {
+      "underlying": "GAMMA",
+      "expiry": "2026-12-29",
+      "flags": [
+        "wide_spread"
+      ],
+      "metrics": {
+        "call_contract_id": "GAMMA-CE",
+        "strike": "1150",
+        "gross_premium_yield_pct": "15",
+        "annualized_yield_pct": "156.428571",
+        "if_called_return_pct": "30"
+      }
+    }
+  ]
+}

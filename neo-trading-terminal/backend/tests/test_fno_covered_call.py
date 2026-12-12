@@ -47,9 +47,23 @@ def test_decimal_returns_and_expiry_boundary():
 ])
 def test_exclusions_are_flagged_and_auditable(changes, banned, flag):
     rows, coverage, excluded = covered_call_candidates(fixtures({**VALID, **changes}), banned, NOW, CLOSE, AGE)
-    assert flag in rows[0]["flags"]
+    assert rows[0]["flags"] == [flag]
     assert coverage["ranked"] == 0 and coverage["flagged"] == 1
     assert excluded[flag] == 1
+
+
+def test_candidate_contract():
+    rows, _, _ = covered_call_candidates(fixtures(VALID), [], NOW, CLOSE, AGE)
+    row, = rows
+    assert set(row) == {"underlying", "expiry", "metrics", "flags", "legs"}
+    assert row["flags"] == []
+    assert set(row["metrics"]) == {
+        "ban_status", "days_remaining", "lot_size", "call_contract_id", "stock_contract_id",
+        "analysis_quotes", "stock_price", "strike", "call_bid", "call_ask", "spread_ratio",
+        "bid_quantity_units", "stock_quote_at", "call_quote_at", "stock_quote_source",
+        "call_quote_source", "gross_premium_yield_pct", "annualized_yield_pct",
+        "if_called_return_pct", "gross_premium_per_lot",
+    }
 
 
 def test_exact_spread_and_freshness_boundaries():
