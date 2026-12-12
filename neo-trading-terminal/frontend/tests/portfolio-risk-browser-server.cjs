@@ -1,5 +1,12 @@
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path')
 const root = path.resolve(__dirname, '../out')
+const { randomUUID } = require('node:crypto')
+const sessions = new Map()
+async function bodyOf(request) {
+ let body = ''
+ for await (const part of request) body += part
+ return JSON.parse(body || '{}')
+}
 const initial = {schema_version:'portfolio-risk-policy.v1', revision:1, concentration_enabled:true, expiry_enabled:true, margin_enabled:true, loss_enabled:true, concentration_max_percent:'50',expiry_window_days:3,margin_max_percent:null,loss_max_amount:null,loss_basis:null,loss_period:null,max_observation_age_seconds:300}
 let policy={...initial}, fail=false, conflict=false, delay=false, pending=[], sequence=0, snapshotRequests=0
 const capability=()=>({policy,supported_inputs:{margin:false,loss:false}})
@@ -18,6 +25,31 @@ const server=http.createServer(async(req,res)=>{
  if(p==='/api/session')return json({authenticated:true,user:{id:999,email:'fixture@example.invalid',display_name:'Synthetic fixture'}})
  if(p==='/api/status')return json({market_data_source:'fixture',broker_authenticated:false,live_trading_enabled:false,catalogue:{total:0,counts:[]}})
  if(p==='/api/options-agent/status')return json({configured:true,model_configured:true,mcp_ready:true,read_only:true})
+ if(p==='/api/options-agent/chat-sessions'){
+  const query=(url.searchParams.get('q') || '').toLowerCase()
+  return json(Array.from(sessions.values())
+   .filter(session=>session.title.toLowerCase().includes(query))
+   .map(({ id, title, updated_at })=>({ id, title, updated_at, scopes:'clarify' })))
+ }
+ if(p.startsWith('/api/options-agent/chat-sessions/')){
+  const id=p.split('/').at(-1), session=sessions.get(id)
+  if(!session)return json({detail:'Chat session not found.'},404)
+  if(req.method==='PATCH'){ session.title=(await bodyOf(req)).title; return json({id,title:session.title}) }
+  if(req.method==='DELETE'){ sessions.delete(id); res.writeHead(204); return res.end() }
+  return json(session)
+ }
+ if(p==='/api/options-agent/unified-chat/stream'){
+  const {message,session_id}=await bodyOf(req), id=session_id || randomUUID()
+  const stamp=new Date().toISOString()
+  const session=sessions.get(id) || { id, title:message, specialist_threads:{}, turns:[] }
+  const answer='Here are the simulated values.\n\n| Position | P&L (₹) |\n| --- | ---: |\n| Covered call | +₹125 |\n| Put | −₹80 |'
+  const reply={scope:'clarify',agent_id:'master_router',read_only:true,conversation_id:null,created_at:stamp,answer,session_id:id}
+  session.turns.push({ id:session.turns.length+1, question:message, scope:reply.scope, agent_id:reply.agent_id, answer, citations:{} })
+  session.updated_at=stamp
+  sessions.set(id,session)
+  res.writeHead(200,{'Content-Type':'text/event-stream'})
+  return res.end('event: stage\ndata: {"stage":"routing"}\n\nevent: completed\ndata: '+JSON.stringify(reply)+'\n\n')
+ }
  if(p.endsWith('/risk-policy')){if(req.method==='PUT'){let body='';for await(const part of req)body+=part;const update=JSON.parse(body);if(conflict){conflict=false;policy={...policy,revision:policy.revision+1};return json({detail:'Synthetic policy conflict'},409)}if(update.expected_revision!==policy.revision)return json({detail:'Synthetic policy conflict'},409);policy={...update.policy,revision:policy.revision+1}}return json(capability())}
  if(p.endsWith('/portfolio/snapshot')){snapshotRequests++;const captured=evidence(policy.revision);const send=()=>fail?json({detail:'Controlled refresh failure'},503):json(captured);if(delay)pending.push(send);else send();return}
  if(p.endsWith('/portfolio/chat')){const snapshot=evidence(policy.revision);return json({conversation_id:'fixture-chat',answer:'Synthetic risk evidence answer',portfolio_snapshot:snapshot,evidence_ids:[snapshot.evidence_id],risk_report_ids:[snapshot.risk_report.report_id],created_at:new Date().toISOString()})}
