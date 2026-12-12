@@ -515,3 +515,39 @@ body { font-family: var(--font-sans, "Segoe UI", sans-serif); }
   .light .app-shell .stocks-page .market-table :is(th, td) { padding-inline: 6px; }
   .light .app-shell .market-list-panel .market-table .watch-cell { padding-inline: 5px 0; }
 }
+.app-shell .sidebar-brand-short { display: none; }
+.sidebar-collapse { align-self: start; margin: 0 0 12px 10px; font-size: 12px; }
+.app-shell .topbar.live-mode { border-bottom: 2px solid var(--neg); }
+.app-shell .workspace > .ticker-bar { background: transparent; }
+.sidebar .workspace-nav-group a { position: relative; }
+.sidebar .workspace-nav-group a.selected { box-shadow: none; }
+.sidebar .workspace-nav-group a.selected::before {
+  content: "";
+  position: absolute;
+  inset: 6px auto 6px 0;
+  width: 2px;
+  background: var(--accent);
+  animation: sidebar-active var(--dur-base) var(--ease);
+}
+@keyframes sidebar-active { from { transform: scaleY(.2); } }
+@media (min-width: 1024px) {
+  .sidebar-collapsed .sidebar { width: 64px; padding: 22px 10px 10px; }
+  .sidebar-collapsed .workspace { margin-left: 64px; width: calc(100% - 64px); }
+  .sidebar-collapsed .sidebar .brand { justify-content: center; margin: 0 0 16px; }
+  .sidebar-collapsed .sidebar-brand-short { display: inline; color: var(--text); }
+  .sidebar-collapsed .sidebar :is(.sidebar-brand-full, .sidebar-account-copy, .sidebar-collapse span, .workspace-nav-group p, .workspace-nav-group a span) { display: none; }
+  .sidebar-collapsed .sidebar-collapse { align-self: stretch; margin-left: 0; padding-inline: 0; }
+  .sidebar-collapsed .sidebar .workspace-nav-group a { justify-content: center; padding-inline: 0; }
+  .sidebar-collapsed .sidebar-bottom { flex-direction: column; }
+  .sidebar-collapsed .sidebar-bottom .icon-button { margin: 0; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .app-shell .sidebar { display: none; }
+  .app-shell .workspace { width: 100%; margin-left: 0; }
+  .app-shell .workspace-menu-toggle { display: inline-flex; }
+}
+.page-heading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.app-shell :is(.metric-label, .nav-label, .badge, .eyebrow) { text-transform: none; letter-spacing: normal; }
+.app-shell :is(.strategy-risk-event, .strategy-signal-event) { padding: 8px; border-inline-start: 2px solid; }
+.strategy-risk-event { border-color: var(--neg); background: var(--neg-tint); }
+.strategy-signal-event { border-color: var(--pos); background: var(--pos-tint); }

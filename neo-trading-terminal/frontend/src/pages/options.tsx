@@ -1,3 +1,4 @@
+import PageHeader from '@/components/PageHeader'
 import { FormEvent, useState, memo } from 'react'
 import Link from 'next/link'
 import { api, failure, money } from '@/lib/api'
@@ -80,13 +81,7 @@ export default function Options() {
 
   return (
     <>
-      <div className="page-heading">
-        <div>
-          <h1>Option chain</h1>
-          <p>Calls, puts, premiums and open interest from Kotak.</p>
-        </div>
-
-      </div>
+      <PageHeader title="Option chain" description="Calls, puts, premiums and open interest from Kotak." />
       <section className="panel option-chain-panel">
         <form className="toolbar" onSubmit={load} aria-busy={busy}>
           <label>Underlying

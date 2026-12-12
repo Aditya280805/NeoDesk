@@ -2,7 +2,7 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { createContext, ReactNode, useContext, useEffect, useRef, useState } from 'react'
-import { Activity, BarChart3, FlaskConical, Link2, LogOut, Wallet, Moon, Sun, MessageCircle } from 'lucide-react'
+import { Activity, BarChart3, FlaskConical, Link2, LogOut, Wallet, Moon, Sun, MessageCircle, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { api, failure, clearLegacyAuthToken, Status, User } from '@/lib/api'
 import { useMarketStore } from '@/stores/marketStore'
 import { useTheme } from 'next-themes'
@@ -37,8 +37,8 @@ function WorkspaceNav({ pathname, onNavigate }: { pathname: string; onNavigate?:
       <p>{label}</p>
       {links.map(([url, name, Icon]) => {
         const selected = pathname === url || pathname + '/' === url
-        return <Link key={url} href={url} className={selected ? 'selected' : ''} aria-current={selected ? 'page' : undefined} onClick={onNavigate}>
-          <Icon size={17} aria-hidden="true"/>{name}
+        return <Link key={url} href={url} className={selected ? 'selected' : ''} aria-label={name} title={name} aria-current={selected ? 'page' : undefined} onClick={onNavigate}>
+          <Icon size={17} aria-hidden="true"/><span>{name}</span>
         </Link>
       })}
     </div>)}
@@ -60,9 +60,31 @@ export default function Layout({children}:{children:ReactNode}){
   const menu = useRef<HTMLDialogElement>(null)
   const menuButton = useRef<HTMLButtonElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [railPreference, setRailPreference] = useState<boolean | null>(() => {
+    if (typeof window === 'undefined') return null
+    try {
+      const saved = localStorage.getItem('neodesk.sidebar')
+      return saved === 'collapsed' ? true : saved === 'expanded' ? false : null
+    } catch { return null }
+  })
+  const [wide, setWide] = useState(false)
+  const rail = railPreference ?? (wide && router.pathname === '/options-chat')
 
   useEffect(() => {
-    const desktop = window.matchMedia('(min-width: 768px)')
+    const desktop = window.matchMedia('(min-width: 1280px)')
+    const sync = () => setWide(desktop.matches)
+    sync()
+    desktop.addEventListener('change', sync)
+    return () => desktop.removeEventListener('change', sync)
+  }, [])
+
+  function toggleRail() {
+    setRailPreference(!rail)
+    try { localStorage.setItem('neodesk.sidebar', rail ? 'expanded' : 'collapsed') } catch {}
+  }
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 1024px)')
     const closeMenu = () => menu.current?.close()
     const closeOnDesktop = () => { if (desktop.matches) closeMenu() }
     desktop.addEventListener('change', closeOnDesktop)
@@ -204,15 +226,19 @@ export default function Layout({children}:{children:ReactNode}){
     {session !== true ? (
       <LoginScreen onSignedIn={signedIn} checking={session === null} message={loginMessage}/>
     ) : (
-      <div className="app-shell">
-        <aside className="sidebar">
+      <div className={`app-shell${rail ? ' sidebar-collapsed' : ''}`}>
+        <aside className="sidebar" id="desktop-sidebar">
           <Link className="brand" href="/">
-            NeoDesk
+            <span className="sidebar-brand-full">NeoDesk</span><span className="sidebar-brand-short" aria-hidden="true">N</span>
           </Link>
+          <button type="button" className="sidebar-collapse" aria-controls="desktop-sidebar" aria-expanded={!rail} aria-label={rail ? 'Expand sidebar' : 'Collapse sidebar'} onClick={toggleRail}>
+            {rail ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            <span>{rail ? 'Expand' : 'Collapse'}</span>
+          </button>
           <WorkspaceNav pathname={router.pathname}/>
           <div className="sidebar-bottom">
             <div className="account-avatar">{initials}</div>
-            <div>
+            <div className="sidebar-account-copy">
               <b>{name}</b>
               <small>{brokerUser ? 'Kotak Neo account' : user?.email}</small>
             </div>
@@ -247,8 +273,6 @@ export default function Layout({children}:{children:ReactNode}){
             <div className="topbar-status">
               <span className={`dot ${status?.market_data_source === 'kotak' ? 'green' : 'amber'}`}/>
               {status?.market_data_source === 'kotak' ? (status.market_error ? 'Kotak · quotes unavailable' : 'Kotak · connected') : 'Paper workspace'}
-              <span className="top-separator">/</span>
-              <span className="muted">NSE & BSE</span>
             </div>
             <div className="topbar-actions">
               {mounted && (
@@ -283,7 +307,7 @@ export default function Layout({children}:{children:ReactNode}){
             {children}
           </main>
           <footer>
-            NeoDesk / Personal trading workspace <span>Exchange data: Kotak Neo · Times shown in IST</span>
+            NeoDesk · NSE and BSE · Times shown in IST
           </footer>
         </div>
         <OrderDrawer />

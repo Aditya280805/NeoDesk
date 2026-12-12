@@ -1,0 +1,69 @@
+/* Shared light palette from the supplied Wealthh reference stylesheet. */
+:root {
+
+  --bg: #FFFFFF;
+  --surface-1: #FFFFFF;
+  --surface-3: #F2F6FB;
+  --surface-2: #F4F7FC;
+  --line: #DBE2EE;
+  --edge: #B4C2DB;
+  --text: #0E2038;
+  --text-2: #44536D;
+  --muted: #545F79;
+  --accent: #1B4B8F;
+  --accent-tint: #E7EEF9;
+  --action: #1B4B8F;
+  --action-hover: #14396C;
+  --pos: #266248;
+  --neg: #9C3034;
+  --warn: #7C4C15;
+}
+
+/* Graphite dark surfaces with a muted green accent. */
+html.dark, .auth-page {
+  --bg: #1B1B1C;
+  --surface-1: #222222;
+  --surface-3: #272827;
+  --surface-2: #2D2E2D;
+  --line: #373738;
+  --edge: #59625A;
+  --text: #F2F1ED;
+  --text-2: #D3D4D0;
+  --muted: #AAA9A6;
+  --accent: #B5C6B7;
+  --accent-tint: #343634;
+  --action: #373C39;
+  --action-hover: #454C47;
+  --pos: #83B99E;
+  --neg: #F58B83;
+  --warn: #E7BA77;
+}
+
+/* Existing components inherit the same semantic colors in every theme. */
+:root, html.dark, .auth-page {
+  --ink: var(--text);
+  --panel: var(--surface-1);
+  --panel-hover: var(--surface-2);
+  --surface: var(--surface-3);
+  --body-text: var(--text-2);
+  --accent-dim: var(--accent-tint);
+  --green: var(--pos);
+  --red: var(--neg);
+  --gold: var(--warn);
+  --pos-tint: color-mix(in srgb, var(--pos) 12%, var(--surface-1));
+  --neg-tint: color-mix(in srgb, var(--neg) 12%, var(--surface-1));
+  --warn-tint: color-mix(in srgb, var(--warn) 12%, var(--surface-1));
+  --radius-control: 4px;
+  --radius-panel: 8px;
+  --radius-composer: 14px;
+  --dur-fast: 150ms;
+  --dur-base: 250ms;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root, html.dark, .auth-page {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+  }
+}

@@ -378,7 +378,7 @@ test('Auto-select routes chain, portfolio, and risk in one request each and acti
       tree = h.render()
       const html = h.html(tree)
       assert.match(html, new RegExp(fixture.response.agent_id))
-      assert.match(html, new RegExp(`scope: ${scopeName}`, 'i'))
+      assert.match(html, new RegExp(`data-scope="${scopeName}"`, 'i'))
       assert.match(html, expectedPattern)
       assert.doesNotMatch(html, forbiddenPattern)
 
@@ -412,7 +412,7 @@ test('Auto-select clarify renders text only, creates no specialist conversation,
     const html = h.html(tree)
     assert.match(html, new RegExp(clarifyFixture.response.answer.slice(0, 35)))
     assert.match(html, /master_router/)
-    assert.match(html, /scope: clarify/i)
+    assert.match(html, /data-scope="clarify"/i)
     assert.doesNotMatch(html, /options-evidence/)
     assert.doesNotMatch(html, /portfolio-evidence/)
     assert.doesNotMatch(html, /portfolio-risk/)
