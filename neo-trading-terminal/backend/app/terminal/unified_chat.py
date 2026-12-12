@@ -36,7 +36,7 @@ class UnifiedChatRequest(BaseModel):
     continuation_action_id: UUID | None = None
     # Set by an in-page "Ask AI" button: the user picked the specialist, so routing is skipped.
     # Authorization is unchanged; each specialist still issues its own scoped capability.
-    pinned_scope: Literal['chain', 'portfolio', 'risk', 'ranking'] | None = None
+    pinned_scope: Literal['chain', 'portfolio', 'risk', 'ranking', 'strategy_draft'] | None = None
 
     @field_validator('historical_input')
     @classmethod
@@ -83,7 +83,7 @@ class RoutingLimiter:
 
 class WorkspaceRoute(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    scope: Literal['chain', 'portfolio', 'risk', 'ranking', 'analytics', 'clarify']
+    scope: Literal['chain', 'portfolio', 'risk', 'ranking', 'analytics', 'strategy_draft', 'clarify']
 
 
 @register_agent('master_router')
@@ -96,7 +96,8 @@ def build_master_router(config, *, workspace=False):
         schema = WorkspaceRoute if workspace else RouteAnswer
         extra_routes = [
             "Open interest (OI), PCR, volume by strike, strikes and premiums belong to chain even if a stock or index is named. Portfolio is the user account only.",
-            "Examples: Summarize NIFTY open interest -> chain. Show my holdings -> portfolio. Check my limits -> risk. Rank covered calls -> ranking. Design a bull spread -> analytics.",
+            "Examples: Summarize NIFTY open interest -> chain. Show my holdings -> portfolio. Check my limits -> risk. Rank covered calls -> ranking. Design a bull spread -> analytics. Backtest 2% OTM covered calls on RELIANCE -> strategy_draft.",
+            "strategy_draft: backtesting or historically testing a covered call or collar on the user's imported history.",
             "ranking: saved covered-call opportunities, rankings, top yields and follow-ups about those rankings.",
             "analytics: hypothetical strategies, spreads, portfolio ideas, payoff, Greeks, volatility, performance or requests combining multiple domains.",
         ] if workspace else []
@@ -391,9 +392,11 @@ async def dispatch_unified(service, user_id, body):
                     'read_only': True,
                 }
 
-            if body.workspace_chat and routed_scope in ('ranking', 'analytics'):
+            if body.workspace_chat and routed_scope in ('ranking', 'analytics', 'strategy_draft'):
                 parent_detail['stages'].append(routed_scope)
-                if routed_scope == 'ranking':
+                if routed_scope == 'strategy_draft':
+                    result = await service.strategy_draft(user_id, body.message)
+                elif routed_scope == 'ranking':
                     from .fno_ranking_read import RankingQuestion
                     if not getattr(service.config, 'fno_dashboard_enabled', True):
                         raise HTTPException(404, 'Saved rankings are disabled.')

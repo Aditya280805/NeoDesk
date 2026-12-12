@@ -163,6 +163,8 @@ def create_app(config: Settings):
     app.state.options_scanner_service = OptionsScannerService(app.state.options_platform_service)
     from app.terminal.options_backtest_jobs import BacktestService
     app.state.options_backtest_service = BacktestService(app.state.options_platform_store)
+    # Read-only access for chat strategy drafts (owner-scoped loads; no job control).
+    app.state.options_agent.strategy_history = app.state.options_backtest_service.history
     app.state.catalogue_lock = sync_lock
     app.state.catalogue_sync = sync_status
     app.state.catalogue_sync_by_user = sync_status_by_user

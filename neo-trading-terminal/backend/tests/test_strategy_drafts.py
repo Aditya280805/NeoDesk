@@ -1,0 +1,271 @@
+"""Strategy drafts: rules -> explicit schedule -> engine dry run. No broker or model calls."""
+import asyncio
+import csv
+import io
+from datetime import date
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from pydantic import ValidationError
+
+from app.terminal.options_backtest import run_backtest
+from app.terminal.options_history import parse_history
+from app.terminal.options_history_contracts import BacktestRequest
+from app.terminal.strategy_drafts import StrategyDraft, draft_summary, resolve_draft
+
+DATASET = '00000000-0000-4000-8000-0000000000aa'
+FIELDS = ['adjustment_id', 'ask', 'ask_quantity', 'bid', 'bid_quantity', 'contract_id', 'currency', 'deliverable_quantity', 'effective_at',
+          'exchange', 'expiry', 'kind', 'known_at', 'lot_size', 'price', 'record_id', 'row_type', 'settlement_rule', 'source', 'strike',
+          'timestamp', 'underlying_id', 'verified']
+# Three monthly cycles. Each cycle has two quote minutes on its first day and a settlement on expiry.
+CYCLES = [('2026-01-01', '2026-01-29', '100', '121'), ('2026-02-02', '2026-02-26', '104', '101'), ('2026-03-02', '2026-03-26', '110', '108')]
+CALL_STRIKES = ('100', '102', '105', '110')
+PUT_STRIKES = ('90', '95', '98')
+
+
+def _rows(skip_settlement=None, late_cycle=None):
+    rows, windows = [], []
+    def contract(id, kind, expiry='', strike=''):
+        rows.append(dict(row_type='contract', record_id='c-' + id, contract_id=id, timestamp='2026-01-01T09:00:00+05:30',
+                         effective_at='2026-01-01T09:00:00+05:30', known_at='2026-01-01T09:00:00+05:30', source='test', kind=kind,
+                         underlying_id='STK', exchange='NSE', currency='INR', lot_size='10', deliverable_quantity='1',
+                         adjustment_id='original', settlement_rule='physical-european.1', expiry=expiry, strike=strike))
+    def quote(id, at, bid, ask):
+        rows.append(dict(row_type='quote', record_id=f'q-{id}-{at}', contract_id=id, timestamp=at, effective_at=at, known_at=at,
+                         source='test', bid=bid, ask=ask, bid_quantity='1000', ask_quantity='1000'))
+    contract('STK', 'equity')
+    for n, (day, expiry, spot, settle) in enumerate(CYCLES):
+        if late_cycle == n:
+            day = expiry  # only quotes on expiry day: too close to expiry
+        times = [f'{day}T09:15:00+05:30', f'{day}T09:16:00+05:30']
+        spot = Decimal(spot)
+        for t in times:
+            quote('STK', t, str(spot - Decimal('0.5')), str(spot + Decimal('0.5')))
+        windows.append(('STK', times[0], times[1]))
+        legs = [(f'C{n}-{k}', 'call', k) for k in CALL_STRIKES] + [(f'P{n}-{k}', 'put', k) for k in PUT_STRIKES]
+        for id, kind, strike in legs:
+            contract(id, kind, expiry, strike)
+            intrinsic = max(spot - Decimal(strike), 0) if kind == 'call' else max(Decimal(strike) - spot, 0)
+            for t in times:
+                quote(id, t, str(intrinsic + 2), str(intrinsic + 3))
+            windows.append((id, times[0], times[1]))
+            if skip_settlement != n:
+                at = f'{expiry}T15:30:00+05:30'
+                rows.append(dict(row_type='settlement', record_id=f's-{id}', contract_id=id, timestamp=at, effective_at=at, known_at=at,
+                                 source='test', price=settle, settlement_rule='physical-european.1', verified='true'))
+    return rows, windows
+
+
+def make_dataset(**kw):
+    rows, windows = _rows(**kw)
+    out = io.StringIO()
+    writer = csv.DictWriter(out, fieldnames=FIELDS)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({k: row.get(k, '') for k in FIELDS})
+    declaration = dict(provenance='synthetic test', licence='test', dataset_status='synthetic',
+                       expected_intervals=[dict(contract_id=id, start=a, end=b, interval_seconds=60) for id, a, b in windows])
+    return parse_history(out.getvalue().encode(), 'csv', declaration)
+
+
+def test_draft_rules_validate_their_shape():
+    with pytest.raises(ValidationError):
+        StrategyDraft(kind='collar', underlying_id='STK')
+    with pytest.raises(ValidationError):
+        StrategyDraft(kind='covered_call', underlying_id='STK', put_otm_percent=Decimal('5'))
+    with pytest.raises(ValidationError):
+        StrategyDraft(kind='covered_call', underlying_id='STK', start_date=date(2026, 3, 1), end_date=date(2026, 1, 1))
+    with pytest.raises(ValidationError):
+        StrategyDraft(kind='covered_call', underlying_id='STK', strike='100')
+
+
+def test_covered_call_resolves_one_entry_per_cycle_with_nearest_otm_strike():
+    dataset = make_dataset()
+    resolved = resolve_draft(dataset, dict(kind='covered_call', underlying_id='STK', call_otm_percent='2'), dataset_id=DATASET)
+    assert resolved['issues'] == [] and resolved['skipped'] == []
+    strikes = [e['call_strike'] for e in resolved['entries']]
+    # Spots 100, 104, 110 -> targets 102, 106.08, 112.2 -> nearest listed strikes 102, 105, 110.
+    assert strikes == ['102', '105', '110']
+    assert [e['decision_at'][:10] for e in resolved['entries']] == ['2026-01-01', '2026-02-02', '2026-03-02']
+    assert all(e['quantity'] == 10 for e in resolved['entries'])
+    request = BacktestRequest.model_validate(resolved['request'])
+    assert request.mode == 'hypothetical' and len(request.entries) == 3
+    report = run_backtest(dataset, request)
+    assert [t['status'] for t in report['trades']] == ['filled', 'filled', 'filled']
+    # Cycle 2 expires out of the money, so its shares are still held at the end. The sparse fixture has
+    # no fresh quote to mark them, and the engine declines to claim a performance number.
+    assert report['performance_status'] == 'unavailable_segments' and report['net_profit'] is None
+
+
+def test_collar_put_is_nearest_below_target_and_never_above_the_call():
+    resolved = resolve_draft(make_dataset(), dict(kind='collar', underlying_id='STK', call_otm_percent='5', put_otm_percent='5'), dataset_id=DATASET)
+    assert resolved['request'] is not None
+    for entry in resolved['entries']:
+        assert Decimal(entry['put_strike']) <= Decimal(entry['call_strike'])
+    # Spot 100 -> put target 95; spot 104 -> 98.8 -> 98; spot 110 -> 104.5 -> 98 is the highest listed.
+    assert [e['put_strike'] for e in resolved['entries']] == ['95', '98', '98']
+
+
+@pytest.mark.parametrize('kwargs, reason', [({'late_cycle': 1}, 'too_close_to_expiry'), ({'skip_settlement': 2}, 'verified_settlement_missing')])
+def test_cycles_that_cannot_be_traded_are_skipped_with_a_reason(kwargs, reason):
+    resolved = resolve_draft(make_dataset(**kwargs), dict(kind='covered_call', underlying_id='STK'), dataset_id=DATASET)
+    assert reason in {s['reason'] for s in resolved['skipped']}
+    assert len(resolved['entries']) == 2 and resolved['request'] is not None
+
+
+def test_unknown_underlying_and_date_window_are_explicit():
+    dataset = make_dataset()
+    missing = resolve_draft(dataset, dict(kind='covered_call', underlying_id='NOPE'), dataset_id=DATASET)
+    assert missing['request'] is None and missing['issues'][0]['code'] == 'underlying_not_in_dataset'
+    windowed = resolve_draft(dataset, dict(kind='covered_call', underlying_id='STK', start_date='2026-02-01'), dataset_id=DATASET)
+    assert [e['expiry'] for e in windowed['entries']] == ['2026-02-26', '2026-03-26']
+
+
+def test_assumptions_are_stated_and_user_values_are_kept():
+    dataset = make_dataset()
+    defaulted = resolve_draft(dataset, dict(kind='covered_call', underlying_id='STK'), dataset_id=DATASET)
+    text = ' '.join(defaulted['assumptions'])
+    assert 'zero' in text and 'Initial capital' in text
+    assert Decimal(defaulted['request']['initial_capital']) >= Decimal('1110')  # 110.5 * 10 * 1.05, rounded up to 1000s
+    stated = resolve_draft(dataset, dict(kind='covered_call', underlying_id='STK', initial_capital_inr='50000', opening_fee_inr='20',
+                                         cost_source='broker schedule'), dataset_id=DATASET)
+    assert stated['request']['initial_capital'] == '50000' and stated['request']['costs']['opening_fee_inr'] == '20'
+    assert not any('zero' in note for note in stated['assumptions'])
+    summary = draft_summary(dict(kind='covered_call', underlying_id='STK'), defaulted)
+    assert 'Run backtest' in summary and 'assumption(s)' in summary and 'zero' not in summary
+
+
+def history_with(dataset):
+    history = Mock()
+    history.list.return_value = [{'id': DATASET, 'status': 'validated', 'dataset_status': 'synthetic', 'row_count': len(dataset['rows'])}]
+    history.load.side_effect = lambda owner, id: dataset if str(id) == DATASET and owner == 7 else None
+    return history
+
+
+def test_chat_draft_resolves_rules_from_the_model_and_never_starts_a_job(monkeypatch):
+    from app.terminal import strategy_draft_agent as agent
+    intent = agent.DraftIntent(kind='covered_call', underlying_id='STK', call_otm_percent=2, slippage_per_unit=0.1)
+    extract = AsyncMock(return_value=intent)
+    monkeypatch.setattr(agent, 'extract_intent', extract)
+    history = history_with(make_dataset())
+    result = asyncio.run(agent.draft_from_message(None, history, 7, 'Backtest 2% OTM covered calls on STK with 0.1 slippage'))
+    assert result['scope'] == 'strategy_draft' and result['read_only'] is True
+    assert result['resolution']['request']['dataset_id'] == DATASET
+    assert result['draft']['cost_source'] == 'stated by the user in chat'
+    assert extract.await_args.args[2] == ['STK'], 'the model sees only the owner\'s underlying names'
+    assert not hasattr(history, 'create') or not history.create.called
+
+
+@pytest.mark.parametrize('intent, expected', [
+    (dict(kind='covered_call', underlying_id='OTHER'), 'Which underlying'),
+    (dict(kind='iron_condor', underlying_id='STK'), 'covered calls and collars'),
+    (dict(kind='covered_call', underlying_id='', clarification='Which stock should I use?'), 'Which stock should I use?'),
+])
+def test_chat_draft_asks_instead_of_guessing(monkeypatch, intent, expected):
+    from app.terminal import strategy_draft_agent as agent
+    monkeypatch.setattr(agent, 'extract_intent', AsyncMock(return_value=agent.DraftIntent(**intent)))
+    result = asyncio.run(agent.draft_from_message(None, history_with(make_dataset()), 7, 'draft something'))
+    assert result['draft'] is None and expected in result['answer']
+
+
+def test_chat_draft_without_datasets_explains_how_to_start(monkeypatch):
+    from app.terminal import strategy_draft_agent as agent
+    extract = AsyncMock()
+    monkeypatch.setattr(agent, 'extract_intent', extract)
+    history = Mock()
+    history.list.return_value = []
+    result = asyncio.run(agent.draft_from_message(None, history, 7, 'Backtest covered calls'))
+    assert 'no validated historical dataset' in result['answer']
+    extract.assert_not_awaited()
+
+
+def test_unified_chat_routes_and_pins_strategy_drafts(monkeypatch):
+    from app.terminal.unified_chat import UnifiedChatRequest, dispatch_unified
+    service = SimpleNamespace(config=SimpleNamespace(), strategy_draft=AsyncMock(return_value={'answer': 'drafted', 'read_only': True}))
+    router = AsyncMock(return_value='strategy_draft')
+    monkeypatch.setattr('app.terminal.unified_chat.route_question', router)
+    routed = asyncio.run(dispatch_unified(service, 7, UnifiedChatRequest(message='Backtest covered calls on STK', workspace_chat=True)))
+    pinned = asyncio.run(dispatch_unified(service, 7, UnifiedChatRequest(message='Backtest covered calls on STK', workspace_chat=True, pinned_scope='strategy_draft')))
+    assert routed['scope'] == pinned['scope'] == 'strategy_draft'
+    assert router.await_count == 1
+    assert [call.args for call in service.strategy_draft.await_args_list] == [(7, 'Backtest covered calls on STK')] * 2
+
+
+def test_resolve_endpoint_is_owner_scoped(tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.terminal.options_platform_store import OptionsPlatformStore
+    from app.terminal.routers.options_platform import options_platform_router
+    from app.terminal.options_backtest_jobs import BacktestService
+    from test_options_platform_api import DB
+    app = FastAPI()
+    app.include_router(options_platform_router)
+    service = BacktestService(OptionsPlatformStore(DB(tmp_path / 'drafts.db')))
+    app.state.options_backtest_service = service
+    @app.middleware('http')
+    async def owner(req, call_next):
+        if req.headers.get('Owner'):
+            req.state.user = {'id': int(req.headers['Owner'])}
+        return await call_next(req)
+    saved = service.history.save(7, make_dataset())
+    client = TestClient(app)
+    draft = dict(kind='covered_call', underlying_id='STK', dataset_id=saved['id'])
+    assert client.post('/api/options-platform/strategy-drafts/resolve', json=draft).status_code == 401
+    assert client.post('/api/options-platform/strategy-drafts/resolve', json=draft, headers={'Owner': '8'}).status_code == 404
+    response = client.post('/api/options-platform/strategy-drafts/resolve', json=draft, headers={'Owner': '7'})
+    assert response.status_code == 200
+    body = response.json()
+    assert body['read_only'] is True and len(body['resolution']['entries']) == 3
+    started = client.post('/api/options-platform/backtests', json=body['resolution']['request'], headers={'Owner': '7'})
+    assert started.status_code == 200 and started.json()['status'] == 'queued'
+    assert client.post('/api/options-platform/strategy-drafts/resolve', json={**draft, 'strike': 1}, headers={'Owner': '7'}).status_code == 422
+
+
+# Outputs below are what the live neodesk-qwen:16k model actually returned for these questions.
+def test_numbers_the_user_never_wrote_are_dropped_not_labelled_as_stated():
+    from app.terminal.strategy_draft_agent import DraftIntent, intent_to_draft
+    message = 'Backtest 2% OTM covered calls on RELIANCE over the last 3 years'
+    intent = DraftIntent(kind='covered_call', underlying_id='RELIANCE', call_otm_percent=2.0, start_date='2023-12-12', lots=1,
+                         initial_capital_inr=1000000.0, opening_fee_inr=500.0, expiry_fee_inr=0.0, slippage_per_unit=0.02)
+    draft, dropped = intent_to_draft(intent, DATASET, message)
+    assert draft.call_otm_percent == Decimal('2.0') and draft.start_date == date(2023, 12, 12)
+    assert draft.initial_capital_inr is None and draft.opening_fee_inr == 0 and draft.slippage_per_unit == 0
+    assert draft.cost_source != 'stated by the user in chat'
+    assert set(dropped) == {'initial_capital_inr', 'opening_fee_inr', 'slippage_per_unit'}
+
+
+def test_stated_numbers_are_kept_including_indian_units():
+    from app.terminal.strategy_draft_agent import DraftIntent, intent_to_draft
+    message = 'collar on TCS, sell 5% OTM call, buy 3% OTM put, 2 lots, 20 rupees brokerage, capital 5 lakh'
+    intent = DraftIntent(kind='collar', underlying_id='TCS', call_otm_percent=5, put_otm_percent=3, lots=2, opening_fee_inr=20,
+                         initial_capital_inr=500000)
+    draft, dropped = intent_to_draft(intent, DATASET, message)
+    assert dropped == [] and draft.lots == 2 and draft.put_otm_percent == Decimal('3')
+    assert draft.opening_fee_inr == Decimal('20') and draft.initial_capital_inr == Decimal('500000')
+    assert draft.cost_source == 'stated by the user in chat'
+
+
+def test_dropped_values_are_reported_on_the_card(monkeypatch):
+    from app.terminal import strategy_draft_agent as agent
+    intent = agent.DraftIntent(kind='covered_call', underlying_id='STK', call_otm_percent=2, opening_fee_inr=500.0, lots=1)
+    monkeypatch.setattr(agent, 'extract_intent', AsyncMock(return_value=intent))
+    result = asyncio.run(agent.draft_from_message(None, history_with(make_dataset()), 7, 'Backtest 2% OTM covered calls on STK'))
+    assert result['resolution']['assumptions'][0].startswith('Ignored values you did not write (entry fee)')
+    assert result['draft']['opening_fee_inr'] == '0'
+
+
+def test_invented_dates_are_dropped_and_lots_capital_come_from_the_users_words():
+    from app.terminal.strategy_draft_agent import DraftIntent, intent_to_draft
+    # Live model output: it invented a start date and missed "3 lots" and "2 lakh capital".
+    message = 'collar on HDFCBANK, call 4% otm, put 6% otm, 3 lots, 2 lakh capital, slippage 0.05'
+    intent = DraftIntent(kind='collar', underlying_id='HDFCBANK', call_otm_percent=4, put_otm_percent=6, start_date='2025-12-12',
+                         lots=1, slippage_per_unit=0.05)
+    draft, dropped = intent_to_draft(intent, DATASET, message)
+    assert draft.start_date is None and dropped == ['start_date']
+    assert draft.lots == 3 and draft.initial_capital_inr == Decimal('200000')
+    relative, _ = intent_to_draft(DraftIntent(kind='covered_call', underlying_id='X', start_date='2023-12-12'), DATASET, 'covered calls on X over the last 3 years')
+    assert relative.start_date == date(2023, 12, 12)
+    explicit, _ = intent_to_draft(DraftIntent(kind='covered_call', underlying_id='X', start_date='2023-01-01'), DATASET, 'covered calls on X from 2023')
+    assert explicit.start_date == date(2023, 1, 1)

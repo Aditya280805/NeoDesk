@@ -1,0 +1,314 @@
+"""Rule-based strategy drafts resolved into explicit, reviewable backtest schedules.
+
+The model may only propose rules (StrategyDraft). This module resolves those
+rules against the owner's imported dataset into an explicit BacktestRequest:
+every entry names its contracts and decision time, chosen deterministically,
+and the real HistoricalEngine dry-runs it before anything is shown. Nothing is
+executed here; the user starts the job from the reviewed schedule.
+
+Selection rule per expiry cycle (no overlaps, like the engine requires):
+  decision = first equity quote after the previous expiry that leaves at least
+  `min_days_to_expiry` calendar days to this cycle's expiry and has a quote for
+  every chosen leg inside its declared window; call = strike nearest
+  spot * (1 + call_otm%), ties to the higher strike; collar put = strike nearest
+  spot * (1 - put_otm%), ties to the lower strike, never above the call.
+Spot is the equity bid/ask mid at the decision time.
+"""
+import math
+from datetime import date, datetime, timedelta, timezone
+from decimal import ROUND_CEILING, Decimal
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .options_history_contracts import BacktestRequest
+
+IST = timezone(timedelta(hours=5, minutes=30))
+MAX_ENTRIES = 100
+ZERO_COST_SOURCE = 'not provided; zero fees and slippage assumed'
+
+Percent = Annotated[Decimal, Field(ge=0, le=50, max_digits=6, decimal_places=3)]
+Inr = Annotated[Decimal, Field(ge=0, le=Decimal('1e12'), max_digits=20, decimal_places=4)]
+
+
+class StrategyDraft(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+    version: Literal['strategy-draft.1'] = 'strategy-draft.1'
+    kind: Literal['covered_call', 'collar']
+    underlying_id: str = Field(min_length=1, max_length=120)
+    dataset_id: UUID | None = None
+    call_otm_percent: Percent = Decimal('2')
+    put_otm_percent: Percent | None = None
+    min_days_to_expiry: int = Field(default=7, ge=1, le=90)
+    start_date: date | None = None
+    end_date: date | None = None
+    lots: int = Field(default=1, ge=1, le=1000)
+    initial_capital_inr: Inr | None = None
+    opening_fee_inr: Inr = Decimal('0')
+    expiry_fee_inr: Inr = Decimal('0')
+    slippage_per_unit: Inr = Decimal('0')
+    cost_source: str = Field(default=ZERO_COST_SOURCE, min_length=1, max_length=200)
+    quote_max_age_seconds: int | None = Field(default=None, ge=1, le=86400)
+    fill_policy: Literal['depth_required', 'assume_unlimited_depth'] = 'depth_required'
+
+    @model_validator(mode='after')
+    def consistent(self):
+        if self.kind == 'collar' and self.put_otm_percent is None:
+            raise ValueError('A collar needs a put OTM percent')
+        if self.kind == 'covered_call' and self.put_otm_percent is not None:
+            raise ValueError('A covered call has no put leg')
+        if self.start_date and self.end_date and self.start_date >= self.end_date:
+            raise ValueError('Start date must be before end date')
+        return self
+
+
+def _when(value):
+    return datetime.fromisoformat(value)
+
+
+def _ist_date(value):
+    return _when(value).astimezone(IST).date()
+
+
+def _num(value):
+    return Decimal(str(value))
+
+
+def dataset_summary(dataset):
+    """Underlyings (equity contract IDs) and date range a draft may reference."""
+    equities = sorted({r['contract_id'] for r in dataset['rows'] if r['row_type'] == 'contract' and r.get('kind') == 'equity'})
+    options = {}
+    for r in dataset['rows']:
+        if r['row_type'] == 'contract' and r.get('kind') in ('call', 'put'):
+            options.setdefault(r['underlying_id'], set()).add(r['expiry'])
+    return {
+        'underlyings': [{'underlying_id': e, 'expiries': len(options.get(e, ())),
+                         'first_expiry': min(options[e]) if options.get(e) else None,
+                         'last_expiry': max(options[e]) if options.get(e) else None} for e in equities],
+        'range': dataset.get('range'),
+        'coverage_status': dataset.get('coverage', {}).get('status'),
+    }
+
+
+def draft_catalogue(history, owner, *, limit=10):
+    """Validated datasets with their underlyings, newest first. Owner-scoped."""
+    out = []
+    for manifest in history.list(owner, limit=limit, offset=0):
+        if manifest.get('status') != 'validated':
+            continue
+        dataset = history.load(owner, manifest['id'])
+        if dataset is None:
+            continue
+        out.append({'dataset_id': manifest['id'], 'dataset_status': manifest.get('dataset_status') or dataset['declaration'].get('dataset_status'),
+                    'row_count': manifest.get('row_count'), **dataset_summary(dataset)})
+    return out
+
+
+class _Index:
+    def __init__(self, dataset):
+        self.dataset = dataset
+        self.contracts, self.quotes, self.settlements = {}, {}, {}
+        for r in dataset['rows']:
+            target = {'contract': self.contracts, 'quote': self.quotes, 'settlement': self.settlements}.get(r['row_type'])
+            if target is not None:
+                target.setdefault(r['contract_id'], []).append(r)
+        for rows in self.quotes.values():
+            rows.sort(key=lambda q: q['timestamp'])
+        self.windows = {}
+        for w in dataset['declaration']['expected_intervals']:
+            self.windows.setdefault(w['contract_id'], []).append(w)
+        self.gaps = {}
+        for g in dataset.get('coverage', {}).get('gaps', []):
+            self.gaps.setdefault(g['contract_id'], []).append(g['timestamp'])
+
+    def contract(self, id, at):
+        values = [r for r in self.contracts.get(id, []) if r['effective_at'] <= at and r['known_at'] <= at]
+        return max(values, key=lambda r: r['effective_at']) if values else None
+
+    def quote(self, id, at, max_age):
+        best = None
+        for q in self.quotes.get(id, []):
+            if q['timestamp'] > at:
+                break
+            if q['known_at'] <= at:
+                best = q
+        if best is None or (_when(at) - _when(best['timestamp'])).total_seconds() > max_age:
+            return None
+        return best
+
+    def has_fill_after(self, ids, after, before):
+        """The engine fills at the first later timestamp where every leg has a quote."""
+        times = None
+        for id in ids:
+            stamps = {q['timestamp'] for q in self.quotes.get(id, []) if after < q['timestamp'] < before and q['known_at'] <= q['timestamp']}
+            times = stamps if times is None else times & stamps
+            if not times:
+                return False
+        return bool(times)
+
+    def declared(self, id, at):
+        return any(_when(w['start']) <= _when(at) <= _when(w['end']) for w in self.windows.get(id, []))
+
+    def gap_between(self, id, start, end):
+        return any(start <= t <= end for t in self.gaps.get(id, []))
+
+    def settlement(self, terms):
+        rows = [s for s in self.settlements.get(terms['contract_id'], [])
+                if _ist_date(s['effective_at']).isoformat() == terms['expiry'] and s['verified'] == 'true'
+                and s['settlement_rule'] == terms['settlement_rule'] and s['known_at'] <= s['timestamp'] == s['effective_at']]
+        return rows[0] if len(rows) == 1 else None
+
+
+def _mid(q):
+    return (_num(q['bid']) + _num(q['ask'])) / 2
+
+
+def _nearest(candidates, target, prefer_higher):
+    return min(candidates, key=lambda c: (abs(_num(c['strike']) - target), -_num(c['strike']) if prefer_higher else _num(c['strike'])))
+
+
+def resolve_draft(dataset, draft, *, dataset_id):
+    """Return {'request': dict|None, 'entries': [...], 'skipped': [...], 'issues': [...], 'assumptions': [...]}."""
+    draft = StrategyDraft.model_validate(draft)
+    index = _Index(dataset)
+    issues, skipped, assumptions = [], [], []
+    equity_versions = [r for r in index.contracts.get(draft.underlying_id, []) if r.get('kind') == 'equity']
+    if not equity_versions:
+        return {'request': None, 'entries': [], 'skipped': [], 'assumptions': [],
+                'issues': [{'code': 'underlying_not_in_dataset', 'detail': f'{draft.underlying_id} is not an equity contract in this dataset.'}]}
+    data_start, data_end = dataset['range']['start'], dataset['range']['end']
+    window_start = max(data_start, datetime.combine(draft.start_date, datetime.min.time(), IST).astimezone(timezone.utc).isoformat()) if draft.start_date else data_start
+    window_end = min(data_end, datetime.combine(draft.end_date, datetime.max.time(), IST).astimezone(timezone.utc).isoformat()) if draft.end_date else data_end
+    sides = ('call', 'put') if draft.kind == 'collar' else ('call',)
+    option_ids = {side: sorted({r['contract_id'] for rows in index.contracts.values() for r in rows
+                                if r.get('kind') == side and r.get('underlying_id') == draft.underlying_id}) for side in sides}
+    # Expiries past the last data row stay in the list so they are reported as skipped, not silently dropped.
+    last_expiry = draft.end_date.isoformat() if draft.end_date else '9999-12-31'
+    expiries = sorted({r['expiry'] for id in option_ids['call'] for r in index.contracts[id]
+                       if _ist_date(window_start).isoformat() <= r['expiry'] <= last_expiry})
+    if not expiries:
+        issues.append({'code': 'no_expiries_in_range', 'detail': 'No call expiries for this underlying fall inside the chosen dates.'})
+    intervals = [w['interval_seconds'] for w in dataset['declaration']['expected_intervals']]
+    max_age = draft.quote_max_age_seconds or min(86400, max(60, max(intervals, default=60)))
+    if draft.quote_max_age_seconds is None:
+        assumptions.append(f'Quote age limit {max_age}s, from the dataset\'s declared sampling interval.')
+    equity_times = [q['timestamp'] for q in index.quotes.get(draft.underlying_id, []) if window_start <= q['timestamp'] <= window_end]
+    entries, cursor, inclusive = [], window_start, True
+    for expiry in expiries:
+        if len(entries) >= MAX_ENTRIES:
+            skipped.append({'expiry': expiry, 'reason': 'entry_limit_reached'})
+            continue
+        expiry_day = date.fromisoformat(expiry)
+        chosen, reason = None, 'no_decision_time_with_quotes'
+        for t in equity_times:
+            if t < cursor or (t == cursor and not inclusive):
+                continue
+            days = (expiry_day - _ist_date(t)).days
+            if days < draft.min_days_to_expiry:
+                reason = 'too_close_to_expiry' if reason == 'no_decision_time_with_quotes' else reason
+                break
+            stock = index.quote(draft.underlying_id, t, max_age)
+            stock_terms = index.contract(draft.underlying_id, t)
+            if stock is None or stock_terms is None or stock_terms.get('kind') != 'equity' or not index.declared(draft.underlying_id, t):
+                continue
+            spot = _mid(stock)
+            legs = {}
+            for side in sides:
+                pool = []
+                for id in option_ids[side]:
+                    terms = index.contract(id, t)
+                    q = index.quote(id, t, max_age) if terms else None
+                    if terms and terms['kind'] == side and terms['expiry'] == expiry and q and index.declared(id, t):
+                        pool.append({**terms, 'quote': q})
+                if not pool:
+                    break
+                if side == 'call':
+                    target = spot * (1 + draft.call_otm_percent / 100)
+                    legs['call'] = _nearest(pool, target, prefer_higher=True)
+                else:
+                    target = spot * (1 - draft.put_otm_percent / 100)
+                    pool = [p for p in pool if _num(p['strike']) <= _num(legs['call']['strike'])]
+                    if pool:
+                        legs['put'] = _nearest(pool, target, prefer_higher=False)
+            if len(legs) != len(sides):
+                reason = 'no_quoted_strike_for_every_leg'
+                continue
+            settlements = [index.settlement(leg) for leg in legs.values()]
+            if any(s is None for s in settlements) or len({(s['timestamp'], s['price']) for s in settlements}) != 1:
+                reason = 'verified_settlement_missing'
+                break
+            leg_ids = [draft.underlying_id, *(leg['contract_id'] for leg in legs.values())]
+            if not index.has_fill_after(leg_ids, t, settlements[0]['timestamp']):
+                reason = 'no_simultaneous_fill_quote_after_decision'
+                continue
+            chosen = (t, stock, spot, legs, settlements[0])
+            break
+        if chosen is None:
+            skipped.append({'expiry': expiry, 'reason': reason})
+            continue
+        t, stock, spot, legs, settle = chosen
+        lot = int(legs['call']['lot_size'])
+        quantity = draft.lots * lot
+        decision = _when(t).astimezone(IST).isoformat()
+        entry = {'decision_at': decision, 'expiry': expiry, 'days_to_expiry': (expiry_day - _ist_date(t)).days,
+                 'stock_contract_id': draft.underlying_id, 'spot_mid': str(spot), 'stock_ask': stock['ask'],
+                 'call_contract_id': legs['call']['contract_id'], 'call_strike': legs['call']['strike'],
+                 'call_bid': legs['call']['quote']['bid'], 'call_mid': str(_mid(legs['call']['quote'])),
+                 'quantity': quantity, 'lot_size': lot, 'settlement_at': settle['timestamp']}
+        if 'put' in legs:
+            entry.update(put_contract_id=legs['put']['contract_id'], put_strike=legs['put']['strike'],
+                         put_ask=legs['put']['quote']['ask'], put_mid=str(_mid(legs['put']['quote'])))
+        entry['premium_yield_percent'] = str(round(_num(entry['call_bid']) / spot * 100, 3)) if spot else None
+        entries.append(entry)
+        cursor, inclusive = settle['timestamp'], False
+    if not entries:
+        issues.append({'code': 'no_entries_resolved', 'detail': 'No expiry cycle had quotes and verified settlements for every leg.'})
+        return {'request': None, 'entries': [], 'skipped': skipped, 'issues': issues, 'assumptions': assumptions}
+    capital = draft.initial_capital_inr
+    if capital is None:
+        # Unassigned shares stay in inventory and each cycle buys again, so cover every cycle's purchase.
+        need = sum(_num(e['stock_ask']) * e['quantity'] + (_num(e['put_ask']) * e['quantity'] if 'put_ask' in e else 0) for e in entries)
+        capital = (need * Decimal('1.05') / 1000).to_integral_value(rounding=ROUND_CEILING) * 1000
+        assumptions.append(f'Initial capital ₹{capital} covers buying the stock{" and put" if draft.kind == "collar" else ""} in every cycle, plus 5%. Shares not called away are kept, not reused.')
+    if draft.cost_source == ZERO_COST_SOURCE:
+        assumptions.append('No costs were given, so fees and slippage are zero. Results will look better than real trading.')
+    end = max(window_end, max(e['settlement_at'] for e in entries))
+    request = {
+        'dataset_id': str(dataset_id), 'kind': draft.kind, 'mode': 'hypothetical',
+        'entries': [{'decision_at': e['decision_at'], 'stock_contract_id': e['stock_contract_id'], 'call_contract_id': e['call_contract_id'],
+                     **({'put_contract_id': e['put_contract_id']} if 'put_contract_id' in e else {}), 'quantity': e['quantity']} for e in entries],
+        'start': min(window_start, _when(entries[0]['decision_at']).astimezone(timezone.utc).isoformat()),
+        'end': end, 'initial_capital': str(capital),
+        'costs': {'version': 'historical-costs.1', 'source': draft.cost_source, 'opening_fee_inr': str(draft.opening_fee_inr),
+                  'expiry_fee_inr': str(draft.expiry_fee_inr), 'slippage_per_unit': str(draft.slippage_per_unit)},
+        'fill_policy': draft.fill_policy, 'quote_max_age_seconds': max_age,
+    }
+    try:
+        validated = BacktestRequest.model_validate(request)
+        from .options_backtest import HistoricalEngine
+        HistoricalEngine(dataset, validated)
+    except ValueError as error:
+        code = str(error).splitlines()[0][:120] if not hasattr(error, 'errors') else 'backtest_request_invalid'
+        issues.append({'code': code, 'detail': 'The backtest engine rejected this schedule in a dry run; it cannot be started as drafted.'})
+        return {'request': None, 'entries': entries, 'skipped': skipped, 'issues': issues, 'assumptions': assumptions}
+    return {'request': validated.model_dump(mode='json'), 'entries': entries, 'skipped': skipped, 'issues': issues, 'assumptions': assumptions}
+
+
+def draft_summary(draft, resolved):
+    """Deterministic chat text for a resolved draft (no model wording about numbers)."""
+    d = StrategyDraft.model_validate(draft)
+    shape = f'{d.call_otm_percent}% OTM covered call' if d.kind == 'covered_call' else f'collar: call {d.call_otm_percent}% OTM, put {d.put_otm_percent}% OTM'
+    entries, skipped = resolved['entries'], resolved['skipped']
+    lines = [f'**Draft:** {shape} on `{d.underlying_id}`, {d.lots} lot(s) per cycle, entering at least {d.min_days_to_expiry} days before each expiry.']
+    if entries:
+        lines.append(f'**Schedule:** {len(entries)} expiry cycles from {entries[0]["expiry"]} to {entries[-1]["expiry"]}'
+                     + (f'; {len(skipped)} skipped (see reasons).' if skipped else '.'))
+    # Issues and assumptions are listed on the draft card itself; only count them here.
+    if resolved['issues']:
+        lines.append(f'**Can\'t run yet:** {len(resolved["issues"])} problem(s), listed on the card.')
+    if resolved['assumptions']:
+        lines.append(f'{len(resolved["assumptions"])} assumption(s) were filled in for you; check them on the card.')
+    lines.append('Review the schedule below, adjust the rules if needed, then press **Run backtest**. Nothing runs until you do.' if resolved['request']
+                 else 'Adjust the rules below and update the preview.')
+    return '\n'.join(lines)

@@ -239,9 +239,56 @@ invalidates late replies. Data retrieval times are not exchange timestamps;
 exchange freshness is always unverified, including after market close.
 
 OI totals and ratio cover returned strikes only. Missing OI stays unavailable;
-IV, Greeks and bid/ask spreads are unavailable. Trading, personalized strategy
+the chain snapshot itself carries no IV, Greeks or bid/ask spreads (see live
+Greeks below for the analytics path). Trading, personalized strategy
 recommendations, background alerts, external MCP clients, additional agents and
 automatic self-modification are outside this release.
+
+## Live Greeks and implied volatility (analytics)
+
+`get_vol_surface_and_greeks` prices Black-76 Greeks and IV from live captured
+sources when no user-declared surface rows are supplied
+(`backend/app/terminal/live_surface_inputs.py`, wired in `analytics_capture.py`):
+
+- **Forward:** the same-expiry NSE future from the catalogue, quoted through the
+  user's Kotak session (two-sided mid, else last trade). Weekly index expiries
+  have no future, so the forward falls back to ATM put-call parity on two-sided
+  option bid/ask mids. Option LTP never becomes a forward.
+- **Rate:** `OPTIONS_RISK_FREE_RATE_PERCENT` (for example, the 91-day T-bill yield)
+  labelled with `OPTIONS_RISK_FREE_RATE_SOURCE`. It is treated as continuously
+  compounded. While it is unset, the evidence is `UNAVAILABLE` with
+  `rate: risk_free_rate_not_configured`, and no futures quote is requested.
+- **Expiry time:** 15:30 IST on the expiry date.
+- **Premiums:** two-sided option mids where quote depth was captured, else chain
+  last trade. Counts per basis are reported.
+
+Evidence is always `PARTIAL`, with `coverage.surface_input_basis` recording the
+forward value and method, the rate and its source, the expiry-time rule and the
+premium counts. The futures quote reference appears only on this tool's
+`source_refs`. Max pain, PCR and OI walls come from `get_nse_oi_microstructure`.
+
+## Strategy drafts from chat (covered call / collar)
+
+Ask something like "Backtest 2% OTM covered calls on RELIANCE over the last 3 years". The router sends it to the
+`strategy_draft` scope (it can also be pinned with an Ask AI link, `ask_scope=strategy_draft`).
+
+1. **Rules only from the model.** `strategy_draft_agent.py` runs a tool-less extractor. It sees the question plus the
+   underlying names in the user's own validated historical datasets, and returns rules: kind, underlying, call/put OTM %,
+   minimum days to expiry, dates, lots, costs. It never picks contracts, prices or entry times.
+2. **Deterministic resolution.** `strategy_drafts.resolve_draft` turns the rules into an explicit `BacktestRequest`.
+   It makes one entry per expiry cycle with no overlaps: the first quote at least N days before expiry, and the strike
+   nearest the OTM target (a collar's put is never above its call). Every cycle that can't be traded is listed with a
+   reason. The real `HistoricalEngine` dry-runs the schedule before it is shown.
+3. **The user runs it.** The chat shows a draft card with rules, schedule, skipped cycles, assumptions and
+   **Run backtest**. "Adjust rules" re-resolves through `POST /api/options-platform/strategy-drafts/resolve`
+   (owner-scoped, read-only, no model call). Run posts the reviewed request unchanged to the existing
+   `POST /api/options-platform/backtests` job.
+4. **Explain.** When the job completes, the card shows the engine's own numbers ("Not claimed" where the engine
+   declines to value a segment) and an **Explain this result** link into the saved backtest report explanation.
+
+Defaults are always stated on the card: zero costs when none are given, a quote age limit taken from the dataset's
+sampling interval, and capital that covers buying the stock in every cycle (unassigned shares are kept, not reused).
+Fees are charged per leg, as the engine does.
 
 ## Verification and release gates
 

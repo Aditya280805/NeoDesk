@@ -272,3 +272,30 @@ html.dark, .auth-page {
 .ask-ai-pin button{padding:3px 9px;font-size:11px}
 .chain-selection-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .risk-finding-footer .ask-ai-link{margin-top:8px}
+
+/* Strategy draft card (chat): rules -> reviewed schedule -> user-run backtest */
+.strategy-draft-card { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 12px 14px; display: grid; gap: 10px; font-size: 13px; }
+.strategy-draft-card header { display: flex; align-items: center; gap: 8px; color: var(--text); }
+.strategy-draft-card header small { margin-left: auto; color: var(--muted); font-size: 11px; }
+.strategy-draft-rules, .strategy-draft-result { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; margin: 0; }
+.strategy-draft-rules dt, .strategy-draft-result dt { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.strategy-draft-rules dd, .strategy-draft-result dd { margin: 2px 0 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.strategy-draft-result { border-top: 1px solid var(--line); padding-top: 10px; }
+.strategy-draft-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 12px; }
+.strategy-draft-fields label { display: grid; gap: 3px; color: var(--muted); font-size: 11px; }
+.strategy-draft-fields input { padding: 6px 8px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; }
+.strategy-draft-schedule summary { cursor: pointer; color: var(--accent); }
+.strategy-draft-schedule table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.strategy-draft-schedule th, .strategy-draft-schedule td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.strategy-draft-schedule th:first-child, .strategy-draft-schedule td:first-child { text-align: left; }
+.strategy-draft-schedule th { color: var(--muted); font-weight: 500; font-size: 11px; }
+.strategy-draft-skipped, .strategy-draft-issues, .strategy-draft-assumptions { margin: 0; padding-left: 18px; color: var(--body-text); }
+.strategy-draft-issues { color: var(--red); }
+.strategy-draft-error { color: var(--red); margin: 0; }
+.strategy-draft-job { display: flex; align-items: center; gap: 10px; color: var(--text); }
+.strategy-draft-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.strategy-draft-actions button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); color: var(--text); cursor: pointer; font: inherit; }
+.strategy-draft-actions button.primary { background: var(--action); border-color: var(--action); color: #fff; }
+.strategy-draft-actions button.primary:hover:not(:disabled) { background: var(--action-hover); }
+.strategy-draft-actions button:disabled { opacity: .55; cursor: not-allowed; }
+.strategy-draft-footnote { color: var(--muted); font-size: 11px; }

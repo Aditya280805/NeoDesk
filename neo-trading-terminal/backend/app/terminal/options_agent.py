@@ -61,7 +61,9 @@ class OptionsAgent:
             from .analytics_store import AnalyticsStore
             self.analytics_capture = AnalyticsCaptureService(market,AnalyticsStore(store.path),SnapshotService(market) if archive else self.mcp.snapshots,
                 portfolio_service,work=BoundedWork(pending=self.mcp.pending),catalogue=store,risk_policy_reader=self.risk_store.get_policy,
-                advisory_enabled=getattr(config,'analytics_advisory_enabled',False))
+                advisory_enabled=getattr(config,'analytics_advisory_enabled',False),
+                risk_free_rate_percent=getattr(config,'options_risk_free_rate_percent',None),
+                risk_free_rate_source=getattr(config,'options_risk_free_rate_source','operator-configured'))
         with store.connect() as db:
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS option_chat_conversations (
@@ -360,6 +362,11 @@ class OptionsAgent:
             'agent_id': 'options_trading_analysis', 'read_only': True,
             'answer': ranking_answer(query, result), **result,
         }
+
+    async def strategy_draft(self, user_id, message):
+        """Draft rules -> resolved, dry-run backtest schedule. Read-only; never starts a job."""
+        from app.terminal.strategy_draft_agent import draft_from_message
+        return await draft_from_message(self.config, getattr(self, 'strategy_history', None), user_id, message)
 
     async def portfolio_chat(self, user_id, body, *, harness=None, parent_run_id=None):
         return await self._run_specialist(user_id, body, specialist_scope('portfolio', None), None, harness=harness, parent_run_id=parent_run_id)

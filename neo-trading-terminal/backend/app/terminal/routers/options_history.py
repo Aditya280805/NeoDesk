@@ -68,3 +68,15 @@ def get_backtest(request:Request,backtest_id:UUID):
 @history_router.post('/backtests/{backtest_id}/cancel')
 def cancel_backtest(request:Request,backtest_id:UUID):
     return found(execute(request.app.state.options_backtest_service.cancel,get_user_id(request),backtest_id))
+
+@history_router.post('/strategy-drafts/resolve')
+async def resolve_strategy_draft(request:Request):
+    """Re-resolve edited draft rules into a dry-run schedule. Read-only; never starts a job."""
+    from ..strategy_drafts import StrategyDraft, draft_summary, resolve_draft
+    owner=get_user_id(request);draft=await bounded_json(request,StrategyDraft,16384)
+    if draft.dataset_id is None:raise HTTPException(422,'Choose a dataset for this draft.')
+    def resolve():
+        dataset=found(request.app.state.options_backtest_service.history.load(owner,draft.dataset_id))
+        resolution=resolve_draft(dataset,draft,dataset_id=draft.dataset_id)
+        return dict(read_only=True,draft=draft.model_dump(mode='json'),resolution=resolution,answer=draft_summary(draft,resolution))
+    return await run_in_threadpool(execute,resolve)

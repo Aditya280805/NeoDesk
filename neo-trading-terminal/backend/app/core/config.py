@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     options_agent_enabled: bool = True
     options_nse_eod_fallback_enabled: bool = False
     options_nse_eod_archive_dir: Path | None = None
+    # Annual continuously compounded rate as a percent (for example the 91-day T-bill
+    # yield). Live Greeks/IV stay unavailable until it is set; it is shown as a
+    # declared assumption in every evidence record that uses it.
+    options_risk_free_rate_percent: float | None = Field(default=None, ge=0, le=25)
+    options_risk_free_rate_source: str = Field(default='operator-configured', min_length=1, max_length=120)
     analytics_tools_enabled: bool = False
     analytics_advisory_enabled: bool = False
     analytics_composite_enabled: bool = False

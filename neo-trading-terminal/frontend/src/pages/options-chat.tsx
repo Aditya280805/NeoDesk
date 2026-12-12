@@ -11,6 +11,8 @@ import PortfolioRiskPanel from '@/components/PortfolioRiskPanel'
 import PortfolioRiskSettings from '@/components/PortfolioRiskSettings'
 import { AnalyticsEvidence, HistoricalInputs, type AnalyticsResult } from '@/components/AnalyticsChat'
 import { hasAskParams, parseAskParams, scopeLabel, type PinnedScope } from '@/lib/askAi'
+import StrategyDraftCard from '@/components/StrategyDraftCard'
+import { isDraftReply, type DraftResolution, type StrategyDraft } from '@/lib/strategyDraft'
 
 function renderInline(text: string): React.ReactNode[] {
   const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|'[^']+'|\b(?:zero active policy breaches|no active policy breaches|0 active policy breaches)\b|\b(?:cannot_assess|cannot assess)\b|\b(?:breached|breach|active breaches)\b|\b(?:passed|pass)\b|\b(?:limit_not_configured|limit not configured)\b|\b(?:put\/call ratio|pcr|call oi|put oi|open interest)\b|\b(?:holdings value|invested value|unrealized p&l|realized p&l|available margin|available cash)\b)/gi
@@ -199,7 +201,7 @@ type Reply =
   | { scope: 'portfolio'; agent_id: string; conversation_id: string; answer: string; portfolio_snapshot: PortfolioSnapshot; evidence_ids: string[]; created_at: string }
   | { scope: 'risk'; agent_id: string; conversation_id: string; answer: string; risk_snapshot: RiskSnapshot; evidence_ids: string[]; risk_report_ids: string[]; created_at: string }
   | { scope: 'clarify'; agent_id: string; conversation_id: string | null; answer: string; created_at: string }
-type SpecialTurn = { scope: 'ranking' | 'report' | 'analytics'; agent_id: string; answer: string; analytics?: AnalyticsResult; historicalInput?: unknown; context?: Context; actionId?: string; citations?: string[] }
+type SpecialTurn = { scope: 'ranking' | 'report' | 'analytics' | 'strategy_draft'; agent_id: string; answer: string; analytics?: AnalyticsResult; historicalInput?: unknown; context?: Context; actionId?: string; citations?: string[]; draft?: StrategyDraft | null; resolution?: DraftResolution | null }
 type Turn = (Reply | SpecialTurn) & { question: string }
 const initialContext: Context = { underlying: 'NIFTY', exchange: 'nse_fo', expiry: null }
 const suggestions = ['Summarize my portfolio.', 'Rank covered calls by annualized yield.', 'Check my portfolio risk limits.']
@@ -678,6 +680,13 @@ export default function OptionsChat() {
       // A pin applies to the question it was drafted for; follow-ups route normally.
       if (!resume && !imported && !report) setPinnedScope(null)
 
+      if (isRecord(raw) && raw.scope === 'strategy_draft') {
+        if (!isDraftReply(raw)) throw new Error('Unexpected strategy draft response.')
+        const turn: Turn = { scope: 'strategy_draft', agent_id: raw.agent_id, answer: raw.answer, question: trimmed, draft: raw.draft, resolution: raw.resolution }
+        setTurns(previous => [...previous, turn])
+        setQuestion(''); setHistoricalInput(''); setMonitoring(false); setReport(null); setPreviousTopic(null)
+        return
+      }
       if (isRecord(raw) && (raw.scope === 'analytics' || raw.scope === 'ranking' || (report && raw.scope === report.kind))) {
         if (raw.read_only !== true || typeof raw.answer !== 'string') throw new Error('Unexpected analysis response.')
         let turn: Turn
@@ -897,6 +906,7 @@ export default function OptionsChat() {
                     <b>{turn.scope === 'risk' ? 'Portfolio Risk Specialist' :
                         turn.scope === 'portfolio' ? 'Portfolio Specialist' :
                         turn.scope === 'chain' ? 'Options Trading Specialist' :
+                        turn.scope === 'strategy_draft' ? 'Strategy Drafter' :
                         'Trading Specialist'}</b>
                   </span>
                   <small>OPTIONS AGENT · {turn.agent_id} · scope: {turn.scope}</small>
@@ -906,6 +916,7 @@ export default function OptionsChat() {
                     ? <AnalyticsEvidence result={turn.analytics} busy={disabled} onContinue={() => void ask(turn.question, index)} />
                     : <FormattedAnswer content={turn.answer} />}
                   {turn.scope === 'report' && <small>Saved report evidence · {turn.citations?.join(', ')}</small>}
+                  {turn.scope === 'strategy_draft' && turn.draft && turn.resolution && <StrategyDraftCard draft={turn.draft} resolution={turn.resolution} />}
                 </div>
                 {turn.scope === 'portfolio' && (
                   <div className="options-evidence">
