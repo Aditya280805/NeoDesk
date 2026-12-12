@@ -47,3 +47,16 @@ export function isWhatIfResult(raw: unknown): raw is WhatIfResult {
   const r = raw as Record<string, unknown> | null
   return !!r && r.read_only === true && typeof r.answer === 'string' && Array.isArray(r.changes) && typeof r.exposure === 'object'
 }
+
+export type CheckSide = { outcome: string; measured: string | null; reason_codes: string[] }
+
+/** Plain label for one side of a check; an unset limit reads as such, not as a failure. */
+export function outcomeLabel(side: CheckSide): string {
+  if (side.outcome === 'cannot_assess' && side.reason_codes.includes('limit_not_configured')) return 'no limit set'
+  const base = side.outcome.replace(/_/g, ' ')
+  return side.measured ? `${base} · ${Number(side.measured).toFixed(2)}` : base
+}
+
+export function anyLimitMissing(changes: { before: CheckSide }[]): boolean {
+  return changes.some(c => c.before.reason_codes.includes('limit_not_configured'))
+}

@@ -21,6 +21,7 @@ def get_user_id(request):
 options_agent_router = APIRouter(prefix='/api/options-agent')
 from .analytics_imports import router as analytics_imports_router
 from app.terminal.portfolio_whatif import WhatIfRequest
+from app.terminal.holding_strategy_fit import FitRequest
 options_agent_router.include_router(analytics_imports_router)
 
 
@@ -135,6 +136,12 @@ async def portfolio_chat_stream(request: Request, body: PortfolioChatRequest):
 async def portfolio_whatif_risk(request: Request, body: WhatIfRequest):
     """Hypothetical: add proposed legs to a copy of the portfolio and compare risk checks. Places no orders."""
     return await request.app.state.options_agent.whatif_risk(get_user_id(request), body)
+
+
+@options_agent_router.post('/portfolio/strategy-fit')
+async def portfolio_strategy_fit(request: Request, body: FitRequest):
+    """History of covered calls on the user's own holdings (NSE archive, low confidence). Places no orders."""
+    return await request.app.state.options_agent.holding_strategy_fit(get_user_id(request), body)
 
 
 @options_agent_router.post('/portfolio/risk/chat')

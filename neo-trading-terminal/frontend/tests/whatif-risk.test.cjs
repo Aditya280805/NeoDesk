@@ -30,3 +30,11 @@ test('a holding seeds a covered call: one short call on that symbol', () => {
   assert.equal(lib.isWhatIfResult({ read_only: true, answer: '', changes: [], exposure: {} }), true)
   assert.equal(lib.isWhatIfResult({ read_only: false, answer: '', changes: [], exposure: {} }), false)
 })
+
+test('an unset limit reads as "no limit set", not as a failure', () => {
+  const m = lib
+  assert.equal(m.outcomeLabel({ outcome: 'cannot_assess', measured: null, reason_codes: ['limit_not_configured'] }), 'no limit set')
+  assert.equal(m.outcomeLabel({ outcome: 'cannot_assess', measured: null, reason_codes: ['unverified_identity'] }), 'cannot assess')
+  assert.equal(m.outcomeLabel({ outcome: 'breach', measured: '75', reason_codes: [] }), 'breach · 75.00')
+  assert.equal(m.anyLimitMissing([{ before: { outcome: 'cannot_assess', measured: null, reason_codes: ['limit_not_configured'] } }]), true)
+})

@@ -2,6 +2,7 @@ import { FormEvent, useState, useEffect } from 'react'
 import { useTerminal } from '@/components/Layout'
 import StrategyBuilder from '@/components/StrategyBuilder'
 import CoveredCalls from '@/components/CoveredCalls'
+import HoldingFitPanel from '@/components/HoldingFitPanel'
 import InstrumentPicker from '@/components/InstrumentPicker'
 import { api, failure, Instrument, money } from '@/lib/api'
 import { useMarketStore } from '@/stores/marketStore'
@@ -149,6 +150,7 @@ export default function Strategies() {
         <button type="button" aria-pressed={view === 'backtest'} onClick={() => setView('backtest')}>Moving-average backtests</button>
       </nav>}
       {storedEnabled && view === 'covered_call' && <CoveredCalls />}
+      {tradingMode === 'LIVE' && (!storedEnabled || view === 'covered_call') && <HoldingFitPanel />}
       {storedEnabled && view === 'builder' && user && <StrategyBuilder key={user.id} />}
       <div hidden={storedEnabled && view !== 'backtest'}>
       <div className="page-heading">

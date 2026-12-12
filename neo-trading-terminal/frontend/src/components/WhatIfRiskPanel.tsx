@@ -3,7 +3,7 @@ import { Plus, ShieldQuestion, Trash2 } from 'lucide-react'
 import { api, failure } from '@/lib/api'
 import AskAiLink from '@/components/AskAiLink'
 import {
-  CHANGE_LABEL, CHECK_LABEL, emptyLeg, isWhatIfResult, toLegs,
+  CHANGE_LABEL, CHECK_LABEL, anyLimitMissing, emptyLeg, isWhatIfResult, outcomeLabel, toLegs,
   type LegForm, type LegKind, type WhatIfResult,
 } from '@/lib/whatIfRisk'
 
@@ -77,12 +77,15 @@ export default function WhatIfRiskPanel({ seed }: { seed?: { legs: LegForm[]; ke
             <tbody>{result.changes.map(c => (
               <tr key={c.code} className={`whatif-${c.change}`}>
                 <td>{CHECK_LABEL[c.code]}{c.limit ? <small> limit {c.limit} {c.unit}</small> : null}</td>
-                <td>{c.before.outcome.replace('_', ' ')}{c.before.measured ? ` · ${Number(c.before.measured).toFixed(2)}` : ''}</td>
-                <td>{c.change === 'not_modelled' ? 'not modelled' : c.after.outcome.replace('_', ' ')}{c.change !== 'not_modelled' && c.after.measured ? ` · ${Number(c.after.measured).toFixed(2)}` : ''}</td>
+                <td>{outcomeLabel(c.before)}</td>
+                <td>{c.change === 'not_modelled' ? 'not modelled' : outcomeLabel(c.after)}</td>
                 <td><span className="tag">{CHANGE_LABEL[c.change]}</span></td>
               </tr>
             ))}</tbody>
           </table>
+          {anyLimitMissing(result.changes) && (
+            <p className="whatif-notes">Some checks have no limit set, so they cannot pass or fail. Set your limits in risk settings to turn them on.</p>
+          )}
           <dl className="whatif-exposure">
             <div><dt>Cash for stock</dt><dd>{inr(result.exposure.stock_cash)}</dd></div>
             <div><dt>Premium received</dt><dd>{inr(result.exposure.option_premium)}</dd></div>

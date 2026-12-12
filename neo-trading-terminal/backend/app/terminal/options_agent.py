@@ -394,6 +394,29 @@ class OptionsAgent:
         except ValueError as error:
             raise HTTPException(422, str(error)[:300]) from None
 
+    async def holding_strategy_fit(self, user_id, body):
+        """Covered-call history on the user's own verified holdings, from the NSE archive. Read-only."""
+        from app.terminal.holding_strategy_fit import holding_fit
+        archive = getattr(self, 'strategy_archive', None)
+        if archive is None:
+            raise HTTPException(503, 'The NSE archive is not configured on this server.')
+        deadline = time.monotonic() + self.deadline_seconds
+        with self.guard:
+            if user_id in self.refresh_active or user_id in self.active or user_id in self.mcp.pending:
+                raise HTTPException(409, 'An options request is already running.')
+            self.refresh_active.add(user_id)
+        try:
+            async with asyncio.timeout_at(deadline):
+                generation = await asyncio.to_thread(self._generation, user_id, 'portfolio')
+                snapshot = await asyncio.to_thread(self.mcp.portfolio_service.fetch, user_id, expected_generation=generation,
+                                                   deadline_monotonic=deadline)
+        except TimeoutError:
+            raise HTTPException(504, 'Reading your portfolio timed out. Please retry.') from None
+        finally:
+            with self.guard:
+                self.refresh_active.discard(user_id)
+        return await asyncio.to_thread(holding_fit, snapshot, archive, body)
+
     async def portfolio_chat(self, user_id, body, *, harness=None, parent_run_id=None):
         return await self._run_specialist(user_id, body, specialist_scope('portfolio', None), None, harness=harness, parent_run_id=parent_run_id)
 

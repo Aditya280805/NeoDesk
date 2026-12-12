@@ -318,6 +318,20 @@ policy before and after, and reports each check as new breach, resolved, worse, 
 
 Nothing is sent to the broker. Selling more stock than you hold, or a stock leg with no price, is refused with 422.
 
+## Covered calls on my holdings (strategy-fit)
+
+On **Strategy Lab → Covered Calls** (signed in to Kotak), *Check my holdings* calls `POST /api/options-agent/portfolio/strategy-fit`
+(`{call_otm_percent, min_days_to_expiry}`). `holding_strategy_fit.py` takes the live snapshot's verified NSE cash
+holdings (`underlying_key NSE:<symbol>`, at most 25), and for each one in the NSE archive runs the same resolver the
+strategy drafts use to pick one call per monthly expiry. Each cycle is valued as an **overlay on shares already held**:
+premium kept (the call's daily close) minus upside given up (settlement above strike). Shares are never re-bought, so
+these figures avoid the backtest engine's re-buy-every-cycle distortion. Per holding it reports cycles, times called
+away, average premium yield, the result per share versus just holding, and the rupee result for whole lots you hold.
+
+Each row links to a pinned strategy-draft chat (*Backtest*) and a pinned portfolio question that quotes the computed
+numbers. Results are labelled low confidence: daily closes, no fees or taxes, no early assignment, unadjusted prices.
+Returns 503 if `NSE_ARCHIVE_DSN` is not set. Not a recommendation.
+
 ## Verification and release gates
 
 From `backend/` using the constrained harness environment:
