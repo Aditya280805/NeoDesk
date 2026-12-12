@@ -1,0 +1,15 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+
+test('semantic colors and compatibility aliases are shared by both themes', () => {
+  const styles = name => fs.readFileSync(path.join(__dirname, '../src/styles', name), 'utf8')
+  assert.match(styles('globals.css'), /^@import ['"]\.\/tokens\.css['"]/)
+  const css = styles('tokens.css')
+  assert.equal((css.match(/--surface-1:/g) || []).length, 2)
+  assert.equal((css.match(/--pos:/g) || []).length, 2)
+  assert.match(css, /--panel:\s*var\(--surface-1\)/)
+  assert.match(css, /--green:\s*var\(--pos\)/)
+  assert.match(css, /prefers-reduced-motion:\s*reduce[\s\S]*--dur-base:\s*0ms/)
+})
