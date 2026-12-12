@@ -49,6 +49,8 @@ class Settings(BaseSettings):
     agent_request_timeout_seconds: int = Field(default=110, ge=5, le=110)
     options_agent_stream: bool = True
     options_agent_enabled: bool = True
+    options_nse_eod_fallback_enabled: bool = False
+    options_nse_eod_archive_dir: Path | None = None
     analytics_tools_enabled: bool = False
     analytics_advisory_enabled: bool = False
     analytics_composite_enabled: bool = False

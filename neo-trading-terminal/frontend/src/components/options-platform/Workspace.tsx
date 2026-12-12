@@ -86,7 +86,7 @@ function OwnedWorkspace({ storedEnabled }: { storedEnabled: boolean }) {
     <div className="page-heading"><div><h1>Options workspace</h1><p>Private saved evidence, explicit assumptions and independently running jobs. No order placement.</p></div></div>
     {storedEnabled && <div className="button-row">
       <Link className="text-link" href="/strategies/">Covered Calls and Strategy Builder</Link>
-      <Link className="text-link" href="/options-chat/">Ask about Covered Call rankings</Link>
+      <Link className="text-link" href="/options-chat/">AI chat</Link>
     </div>}
     <nav aria-label="Options workspace sections" className="op-tabs">{tabs.map(t => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>{t}</button>)}</nav>
     {failedResources.length > 0 && <div role="alert" tabIndex={-1} className="op-error"><strong>Request unavailable.</strong><ul>{failedResources.map(([resource, message]) => <li key={resource}>{resource} · {message}</li>)}</ul><p>Prior evidence for these resources remains stale until successfully refreshed. Your draft is retained.</p></div>}

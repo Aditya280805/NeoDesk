@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTerminal } from '@/components/Layout'
 import { failure } from '@/lib/api'
 import { PlatformRequests } from '@/lib/optionsPlatform'
+import AskAiLink from '@/components/AskAiLink'
 
 const path = '/strategies'
 const pageSize = 25
@@ -168,7 +169,11 @@ function Yields({ strategy, visible }: { strategy: string; visible: boolean }) {
           {returns.map(([key]) => <td key={key}>{percent(row.metrics[key])}</td>)}
           <td>{time(row.metrics.call_quote_at)}</td><td>{ageAtRun(row.metrics.call_quote_at, run.input_cutoff)}</td>
           <td>{text(row.metrics.ban_status)}</td><td>{row.flags.length ? row.flags.map(label).join(', ') : '—'}</td>
-          <td>{strategy === 'covered_call' && <a target="_blank" rel="noopener" href={`/options-platform/?run=${run.id}&opportunity=${row.id}`}>Analyze <span className="sr-only">(new tab)</span></a>}</td>
+          <td><div className="table-actions">
+            {strategy === 'covered_call' && <a target="_blank" rel="noopener" href={`/options-platform/?run=${run.id}&opportunity=${row.id}`}>Analyze <span className="sr-only">(new tab)</span></a>}
+            {strategy === 'covered_call' && <AskAiLink description={`Ask AI about the ${row.underlying} ${text(row.metrics.strike)} covered call`} ask={{ scope: 'ranking',
+              question: `In the saved covered-call ranking, explain the ${row.underlying} ${text(row.metrics.strike)} call expiring ${row.expiry}: why does it rank where it does, and what do its flags and quote age mean?` }} />}
+          </div></td>
         </tr>)}</tbody>
       </table></div>}
       {run.total > pageSize && <nav className="toolbar" aria-label="Rankings pages">

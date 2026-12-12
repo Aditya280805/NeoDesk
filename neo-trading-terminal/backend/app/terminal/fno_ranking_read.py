@@ -44,7 +44,7 @@ class RankingQuery(BaseModel):
 
 
 class RankingQuestion(RankingQuery):
-    message: Annotated[str, Field(min_length=1, max_length=500)]
+    message: Annotated[str, Field(min_length=1, max_length=2000)]
 
     @field_validator("message")
     @classmethod

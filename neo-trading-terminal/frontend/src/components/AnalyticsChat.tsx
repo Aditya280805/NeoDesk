@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, failure } from '@/lib/api'
 
 type Context = { underlying: string; exchange: string; expiry: string | null }
@@ -7,7 +7,7 @@ type Stage = {
   evidence: Record<string, unknown>
   claims: { evidence_id: string; path: (string | number)[]; value: unknown }[]
 }
-type Result = {
+export type AnalyticsResult = {
   read_only: true
   scope: 'analytics'; status: string; answer: string; stages: Stage[]
   continuation_id: string | null; continuations_exhausted?: boolean
@@ -24,98 +24,22 @@ function evidenceSummary(value: unknown) {
       ? Object.entries(reasons).filter((entry): entry is [string, string] => typeof entry[1] === 'string') : [] }
 }
 
-export default function AnalyticsChat({ context }: { context: Context }) {
-  const [question, setQuestion] = useState('')
-  const [result, setResult] = useState<Result | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const inFlight = useRef(false)
-  const action = useRef<string | null>(null)
-  const requestQuestion = useRef('')
-  const [historicalInput, setHistoricalInput] = useState('')
+export function HistoricalInputs({ context, busy, historicalInput, setHistoricalInput, setError }: {
+  context: Context; busy: boolean; historicalInput: string; setHistoricalInput: (value: string) => void; setError: (value: string) => void
+}) {
   const [savedImports, setSavedImports] = useState<{ dataset_id: string }[]>([])
   const [ledgerMapping, setLedgerMapping] = useState({ date_column: 'date', type_column: 'type', amount_column: 'amount_paise', unit: 'PAISE', date_format: '%Y-%m-%d' })
   const [ledgerTypeValues, setLedgerTypeValues] = useState('{}')
   const [ledgerDebitColumn, setLedgerDebitColumn] = useState('')
   const [ledgerCreditColumn, setLedgerCreditColumn] = useState('')
-  const requestInput = useRef<unknown>(null)
   const revision = useRef(0)
   const mounted = useRef(true)
-
   useEffect(() => {
     mounted.current = true
-    const expired = () => {
-      revision.current += 1
-      inFlight.current = false
-      action.current = null
-      requestQuestion.current = ''
-      requestInput.current = null
-      setQuestion('')
-      setHistoricalInput('')
-      setSavedImports([])
-      setLedgerTypeValues('{}')
-      setLedgerDebitColumn('')
-      setLedgerCreditColumn('')
-      setResult(null)
-      setBusy(false)
-      setError('')
-    }
-    window.addEventListener('neodesk:session-expired', expired)
-    return () => {
-      mounted.current = false
-      revision.current += 1
-      window.removeEventListener('neodesk:session-expired', expired)
-    }
+    const generation = ++revision.current
+    return () => { mounted.current = false; revision.current = generation + 1 }
   }, [])
-
-  async function run(resume: boolean) {
-    if (inFlight.current || (!resume && !question.trim())) return
-    inFlight.current = true
-    setBusy(true)
-    setError('')
-    const version = revision.current
-    if (!resume) {
-      try {
-        requestInput.current = historicalInput.trim() ? JSON.parse(historicalInput) : null
-      } catch {
-        setError('Historical input must be valid JSON.')
-        inFlight.current = false
-        setBusy(false)
-        return
-      }
-      requestQuestion.current = question.trim()
-      action.current = null
-      setResult(null)
-    } else if (!action.current) action.current = crypto.randomUUID()
-    try {
-      const reply = await api<Result>('/options-agent/unified-chat', 'POST', {
-        analytics_mode: true, message: requestQuestion.current, context,
-        ...(requestInput.current ? { historical_input: requestInput.current } : {}),
-        ...(resume ? { continuation_id: result?.continuation_id, continuation_action_id: action.current } : {}),
-      })
-      if (!mounted.current || version !== revision.current) return
-      if (reply.scope !== 'analytics' || reply.read_only !== true || !Array.isArray(reply.stages)) throw new Error('Unexpected analytics response.')
-      setResult(reply)
-      action.current = null
-    } catch (error) {
-      if (mounted.current && version === revision.current) setError(failure(error))
-    } finally {
-      if (mounted.current && version === revision.current) {
-        inFlight.current = false
-        setBusy(false)
-      }
-    }
-  }
-
-  return <section className="panel analytics-panel" aria-label="Composite analytics">
-    <h2>Composite analytics</h2>
-    <p>Ask across options, portfolio analysis and risk. Each section shows its evidence and missing inputs.</p>
-    <p>A ledger is optional. Use market and current-position analysis without uploading one. Cash-flow performance needs additional account history and valuations.</p>
-    <form onSubmit={(event: FormEvent) => { event.preventDefault(); void run(false) }}>
-      <label>Analytics question
-        <input value={question} maxLength={2000} disabled={busy} onChange={event => setQuestion(event.target.value)} />
-      </label>
-      <details><summary>Optional historical inputs</summary>
+  return <details><summary>Optional historical inputs</summary>
         <button type="button" disabled={busy} onClick={async () => {
           const expectedRevision = revision.current
           try {
@@ -151,7 +75,6 @@ export default function AnalyticsChat({ context }: { context: Context }) {
               setHistoricalInput(JSON.stringify({ ...existing, ledger_csv: text, ledger_mapping: { ...ledgerMapping,
                 ...(ledgerDebitColumn || ledgerCreditColumn ? { debit_column: ledgerDebitColumn, credit_column: ledgerCreditColumn } : {}),
                 type_values: JSON.parse(ledgerTypeValues) } }, null, 2))
-              setResult(null)
               setError('')
             } catch (error) { setError(failure(error)) }
           }} />
@@ -173,11 +96,10 @@ export default function AnalyticsChat({ context }: { context: Context }) {
         </label>
         <p>Include provenance, licence, matching market context and dated OHLCV or cash-flow-adjusted returns. Imported observations are labelled unverified and retain their original dates.</p>
       </details>
-      <button disabled={busy || !question.trim()} type="submit">Analyze</button>
-    </form>
-    {busy && <p role="status">Processing the next analytics sections…</p>}
-    {error && <p role="alert">{error}</p>}
-    {result && <div aria-live="polite">
+}
+
+export function AnalyticsEvidence({ result, busy, onContinue }: { result: AnalyticsResult; busy: boolean; onContinue: () => void }) {
+  return <div aria-live="polite">
       <p>Status: {result.status}</p>
       {result.selected_proposal && <article aria-label="Selected hypothetical proposal">
         <h3>Selected hypothetical proposal</h3>
@@ -203,8 +125,7 @@ export default function AnalyticsChat({ context }: { context: Context }) {
       </article>)}
       {!result.stages.length && <p>{result.answer}</p>}
       {result.pending?.map(task => <p key={task.role}>Pending: {task.role.replaceAll('_', ' ')} — {task.tools.join(', ')}</p>)}
-      {result.continuation_id && <button disabled={busy} onClick={() => void run(true)}>Continue pending sections</button>}
+      {result.continuation_id && <button disabled={busy} onClick={onContinue}>Continue pending sections</button>}
       {result.continuations_exhausted && <p>The continuation limit was reached. Start a new analysis for remaining sections.</p>}
-    </div>}
-  </section>
+    </div>
 }

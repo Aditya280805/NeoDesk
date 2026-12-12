@@ -20,7 +20,7 @@ const routes = [
   ['/indices/', 'Indices & F&O', Activity],
   ['/options/', 'Option chain', Activity],
   ['/options-platform/', 'Options workspace', FlaskConical],
-  ['/options-chat/', 'Options chat', MessageCircle],
+  ['/options-chat/', 'AI chat', MessageCircle],
   ['/trading/', 'Current Portfolio', Wallet],
   ['/strategies/', 'Strategy lab', FlaskConical],
   ['/connections/', 'Connections', Link2]

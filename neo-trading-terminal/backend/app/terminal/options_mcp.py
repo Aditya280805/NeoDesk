@@ -229,7 +229,8 @@ class OptionsMCP:
                         expected_generation=capability.session_generation, force=capability.force_refresh,
                         deadline_monotonic=capability.deadline_monotonic)
                 else:
-                    work = asyncio.to_thread(self.snapshots.fetch, capability.user_id, capability.context)
+                    work = asyncio.to_thread(self.snapshots.fetch, capability.user_id, capability.context,
+                        deadline_monotonic=capability.deadline_monotonic)
                 if capability.harness:
                     capability.harness.broker_fetches += 1
                 snapshot = await self._work(capability, lambda: None, coroutine=work)

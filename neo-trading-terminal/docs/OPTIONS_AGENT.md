@@ -21,6 +21,18 @@ and no new specialist conversation. Routing adds model calls, allows up to `85` 
 classification may still be wrong; users can always pick one of the three
 explicit specialists directly.
 
+**Ask AI deep links.** With `workspace_chat: true`, an optional `pinned_scope`
+(`chain`, `portfolio`, `risk` or `ranking`) skips the router and delegates straight
+to that specialist. It is rejected with `422` alongside `analytics_mode` or a saved
+report. Pinning only selects the specialist: each one still issues its own scoped
+capability, and the parent run trace records `stages: ["pinned", ...]` with
+`pinned_scope`. In-page "Ask AI" buttons (option-chain contract, covered-call
+ranking row, portfolio holdings and header, risk findings, finished scan/backtest
+jobs) link to `/options-chat/?ask_scope=…&ask=…` (or `report_kind`/`report_id`)
+via `frontend/src/lib/askAi.ts`. The chat drafts the question and pins the
+specialist for that one question; the user reviews and sends it, and follow-ups
+route normally.
+
 Conversations remain strictly isolated by scope, specialist, and selected market.
 Changing the scope selector or market context in the UI invalidates any pending
 request and begins a fresh conversation so late replies cannot leak across scopes.
@@ -472,3 +484,23 @@ actual OS visibility and background timer throttling remain unverified. See the
 phase ledger task-5-cua-results.md and task-5-cua-stale.png.
 
 New portfolio history rows store the normalized snapshot and `risk_report_id`; owner-scoped history reads hydrate the canonical immutable report. Existing embedded-report and pre-risk rows remain readable. Maintenance scans structured evidence/run detail and any legacy JSON answers; ordinary plaintext answer prose does not block pruning. Invalid structured reference storage still conservatively blocks deletion.
+
+
+## NSE end-of-day option chains
+
+AI chat can use dated NSE F&O UDiFF closing data when its Kotak chain request fails.
+Set `OPTIONS_NSE_EOD_FALLBACK_ENABLED=true` in the backend environment and restart
+NeoDesk where the archive's usage and display are permitted. By default NeoDesk
+reads the official NSE F&O archive. With `OPTIONS_NSE_EOD_ARCHIVE_DIR` set to a
+directory, it reads the original `BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip`
+files from that directory. The fallback selects the latest available session
+within eight calendar days and the selected expiry or the nearest open expiry.
+The snapshot records the trading date, provenance and the archive SHA-256.
+Closing prices and sampled open interest support historical chain questions in
+the existing chat. Live strategy eligibility and portfolio evidence keep their
+existing sources.
+
+The fallback design was inspired by
+[Indian-Option-MCP](https://github.com/devag7/Indian-Option-MCP).
+See [NSE data usage and sharing](https://www.nseindia.com/static/market-data/nse-data-policy)
+for display and redistribution terms.

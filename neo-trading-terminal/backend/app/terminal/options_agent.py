@@ -47,7 +47,11 @@ class OptionsAgent:
         self.routing_limiter = RoutingLimiter(self)
         self.refresh_last = {}
         ranking_db = getattr(config, 'database_url', None) if getattr(config, 'fno_dashboard_enabled', True) else None
-        self.mcp = OptionsMCP(SnapshotService(market), config.options_mcp_port, portfolio_service=portfolio_service,
+        archive = None
+        if getattr(config, 'options_nse_eod_fallback_enabled', False):
+            from app.terminal.nse_eod_options import NseEodOptions
+            archive = NseEodOptions(getattr(config, "options_nse_eod_archive_dir", None))
+        self.mcp = OptionsMCP(SnapshotService(market, eod_archive=archive), config.options_mcp_port, portfolio_service=portfolio_service,
                               ranking_dsn=ranking_db.get_secret_value() if ranking_db else None)
         self.ollama_health = None
         self.analytics_capture = None
@@ -55,7 +59,7 @@ class OptionsAgent:
             from .analytics_capture import AnalyticsCaptureService
             from .analytics_runtime import BoundedWork
             from .analytics_store import AnalyticsStore
-            self.analytics_capture = AnalyticsCaptureService(market,AnalyticsStore(store.path),self.mcp.snapshots,
+            self.analytics_capture = AnalyticsCaptureService(market,AnalyticsStore(store.path),SnapshotService(market) if archive else self.mcp.snapshots,
                 portfolio_service,work=BoundedWork(pending=self.mcp.pending),catalogue=store,risk_policy_reader=self.risk_store.get_policy,
                 advisory_enabled=getattr(config,'analytics_advisory_enabled',False))
         with store.connect() as db:

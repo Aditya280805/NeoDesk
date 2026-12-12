@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { api, failure, money } from '@/lib/api'
 import { useLiveQuote } from '@/stores/marketStore'
 import { exchangeName } from '@/lib/instruments'
+import AskAiLink from '@/components/AskAiLink'
 
 type Leg = {
   instrument: { neoSymbol: string; symbol: string; strikePrice: string; moneyness: string };
@@ -153,7 +154,17 @@ export default function Options() {
                 <div><dt>Volume</dt><dd>{selected.leg.quote.volume?.toLocaleString('en-IN') ?? '—'}</dd></div>
                 <div><dt>Open interest</dt><dd>{selected.leg.openInterest.current.toLocaleString('en-IN')}</dd></div>
               </dl>
-              <Link className="text-link" href={`/instrument/?instrument=${encodeURIComponent(selected.leg.instrument.neoSymbol)}`}>Open instrument ↗</Link>
+              <div className="chain-selection-actions">
+                <Link className="text-link" href={`/instrument/?instrument=${encodeURIComponent(selected.leg.instrument.neoSymbol)}`}>Open instrument ↗</Link>
+                <AskAiLink
+                  description={`Ask AI about the ${selected.leg.instrument.strikePrice} ${selected.side === 'Calls' ? 'call' : 'put'}`}
+                  ask={{
+                    scope: 'chain',
+                    context: { underlying: chain.common_data.unlSymbol || underlying, exchange, expiry: expiry || null },
+                    question: `Explain the ${chain.common_data.unlSymbol} ${selected.leg.instrument.strikePrice} ${selected.side === 'Calls' ? 'call' : 'put'} expiring ${chain.common_data.expiryDt}: how do its premium, volume and open interest compare with nearby strikes?`,
+                  }}
+                />
+              </div>
             </aside>}
             </div>
           </>

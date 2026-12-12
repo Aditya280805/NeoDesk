@@ -34,28 +34,29 @@ const root = path.resolve(__dirname, '../out')
     if (p === '/api/session') return route.fulfill({ json: { authenticated: true, user: { id: 999, email: 'fixture@example.invalid', display_name: 'Synthetic fixture' } } })
     if (p === '/api/status') return route.fulfill({ json: { market_data_source: 'fixture', broker_authenticated: false, live_trading_enabled: false, catalogue: { total: 0, counts: [] } } })
     if (p === '/api/options-agent/status') return route.fulfill({ json: { configured: true, model_configured: true, mcp_ready: true, read_only: true, analytics_tools_enabled: true, analytics_composite_enabled: true } })
-    if (p === '/api/options-agent/unified-chat') {
+    if (p === '/api/options-agent/unified-chat/stream') {
       const body = route.request().postDataJSON(); requests.push(body)
       const completed = Boolean(body.continuation_id)
-      return route.fulfill({ json: { scope: 'analytics', read_only: true, status: completed ? 'completed' : 'partial', answer: 'Synthetic read-only evidence.',
+      const reply = { scope: 'analytics', read_only: true, status: completed ? 'completed' : 'partial', answer: 'Synthetic read-only evidence.',
         stages: [stage('options_trading_analysis', 'Synthetic options evidence with limited coverage.'), ...(completed ? [stage('portfolio_risk', 'Margin remains unavailable in this synthetic fixture.')] : [])],
         selected_proposal: proposal, continuation_id: completed ? null : '22222222-2222-4222-8222-222222222222',
-        pending: completed ? [] : [{ role: 'portfolio_risk', tools: ['run_spot_vix_cvar_stress_matrix'] }] } })
+        pending: completed ? [] : [{ role: 'portfolio_risk', tools: ['run_spot_vix_cvar_stress_matrix'] }] }
+      return route.fulfill({ contentType: 'text/event-stream', body: 'event: completed\ndata: ' + JSON.stringify(reply) + '\n\n' })
     }
     return route.fulfill({ json: {} })
   })
   try {
     await page.goto(origin + '/options-chat/')
-    const panel = page.getByRole('region', { name: 'Composite analytics' })
-    await panel.getByRole('heading', { name: 'Composite analytics', exact: true }).waitFor()
-    await panel.getByLabel('Analytics question', { exact: true }).fill('Analyze the synthetic scenario')
+    const panel = page.getByRole('region', { name: 'Trading and portfolio conversation' })
+    await panel.getByRole('heading', { name: 'Conversation', exact: true }).waitFor()
+    await panel.getByLabel('Your question', { exact: true }).fill('Analyze the synthetic scenario')
     await panel.getByText('Optional historical inputs', { exact: true }).click()
     const imported = { context: { underlying: 'NIFTY', exchange: 'nse_fo', expiry: null }, provenance: 'Synthetic browser fixture', licence: 'Testing only', observed_at: now, return_dates: [now], cash_flow_adjusted_returns: [.01] }
     await panel.getByLabel('Declared historical input JSON').fill(JSON.stringify(imported))
-    await panel.getByRole('button', { name: 'Analyze', exact: true }).click()
+    await panel.getByRole('button', { name: 'Send question', exact: true }).click()
     await panel.getByText('Status: partial', { exact: true }).waitFor()
     await panel.getByRole('heading', { name: 'Selected hypothetical proposal' }).waitFor()
-    await panel.getByLabel('Analytics question', { exact: true }).fill('Edited draft must not change continuation')
+    await panel.getByLabel('Your question', { exact: true }).fill('Edited draft must not change continuation')
     await panel.getByRole('button', { name: 'Continue pending sections' }).click()
     await panel.getByText('Status: completed', { exact: true }).waitFor()
     assert.equal(requests.length, 2)
@@ -63,7 +64,7 @@ const root = path.resolve(__dirname, '../out')
     assert.deepEqual(requests[1].historical_input, requests[0].historical_input)
     assert.equal(requests[1].analytics_mode, true)
     await panel.getByText('Evidence, coverage and proposal candidates', { exact: true }).first().click()
-    const directory = path.resolve(__dirname, '../../docs/superpowers/implementation/agents-v2/browser')
+    const directory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'neodesk-chat-'))
     fs.mkdirSync(directory, { recursive: true })
     await panel.screenshot({ path: path.join(directory, 'analytics-desktop.png') })
     await page.setViewportSize({ width: 390, height: 844 })

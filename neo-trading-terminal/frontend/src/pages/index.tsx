@@ -26,19 +26,19 @@ export default function Markets(){
   return <div className="market-page market-overview">
     <header className="overview-heading">
       <div className="market-page-heading">
-        <div>
-          <h1>Market overview</h1>
-          {updatedAt && <p>Quotes fetched {updatedAt} IST</p>}
-        </div>
-        <Link className="market-primary-link" href="/trading/">View portfolio <ArrowUpRight size={16}/></Link>
-      </div>
-      <div className="market-search overview-search">
-        <Search size={19} aria-hidden="true"/>
-        <input aria-label="Search Indian stocks" placeholder="Find a company or symbol" value={query} onChange={e=>update({q:e.target.value})}/>
-        {query && <button type="button" aria-label="Clear market search" onClick={()=>update({q:''})}><X size={16}/></button>}
+        <h1>Market overview</h1>
+        <Link className="market-primary-link" href="/trading/">View portfolio <ArrowUpRight size={16} aria-hidden="true"/></Link>
       </div>
     </header>
     <section className="market-list-panel overview-market" aria-label="Market listings">
+      <div className="overview-list-controls">
+        <div className="market-search overview-search">
+          <Search size={19} aria-hidden="true"/>
+          <input aria-label="Search Indian stocks" placeholder="Find a company or symbol" value={query} onChange={e=>update({q:e.target.value})}/>
+          {query && <button type="button" aria-label="Clear market search" onClick={()=>update({q:''})}><X size={16}/></button>}
+        </div>
+        {updatedAt && <p className="overview-quote-time">Quotes fetched {updatedAt} IST</p>}
+      </div>
       <MarketWatchlist watch={watch} quotes={quotes}/>
       <div className="market-browse-toolbar"><select aria-label="Exchange" value={exchange} onChange={e=>{update({exchange:e.target.value})}}><option value="">All exchanges</option>{['nse_cm','bse_cm','nse_fo','bse_fo'].map(s=><option key={s} value={s}>{exchangeName(s)}</option>)}</select><select aria-label="Instrument type" value={kind} onChange={e=>{update({kind:e.target.value})}}><option value="EQUITY">Shares</option><option value="ETF">ETFs</option><option value="INDEX">Indices</option><option value="OPTION">Options</option><option value="FUTURE">Futures</option><option value="">All instruments</option></select><select aria-label="Sort instruments" value={sort} onChange={e=>{update({sort:e.target.value})}}><option value="name">Company A–Z</option><option value="name_desc">Company Z–A</option><option value="symbol">Stock symbol</option></select></div>
       {error&&<p className="error" role="alert">{error}</p>}<MarketTable items={items} quotes={quotes} watch={watch} onWatch={i=>void star(i)} loading={loading} watchPending={watchPending}/>

@@ -83,7 +83,7 @@ CHAIN_INSTRUCTIONS = (
             'Highlight key numbers and levels clearly with bolding and bullet points. Do not quote raw UUID hashes in the conversational text.',
             'Explain premiums, volume, OI and partial-chain put/call ratio. Missing is not zero.',
             'Never invent IV, Greeks, prices, exchange timestamps, alerts, executions or certainty about future prices.',
-            'State that Kotak REST data has unverified exchange freshness. OI summaries cover returned strikes only.',
+            'For Kotak REST, state that exchange freshness is unverified. For nse_eod, identify the bhavcopy session_date and call prices historical closes. Never present those prices as live quotes or executable premiums. OI summaries cover returned strikes only.',
             'Use the selected underlying/expiry. Ask the user to change page controls for a different market.',
             'You cannot place orders, change holdings, create background monitors or give personalized trade recommendations.',
             'For execution or alert requests, explain the limitation and offer read-only analysis.',

@@ -4,6 +4,7 @@ import { Wallet } from 'lucide-react'
 import { api, failure, Instrument, money } from '@/lib/api'
 import InstrumentPicker from './InstrumentPicker'
 import TradeTicket from './TradeTicket'
+import AskAiLink from './AskAiLink'
 import { useQuotes } from '@/lib/useQuotes'
 
 type Position = {
@@ -161,6 +162,10 @@ export default function BrokerPortfolio() {
             Current Portfolio
           </h1>
           <p>Your delivery investments, open positions and orders in one place.</p>
+        </div>
+        <div className="button-row">
+          <AskAiLink label="Ask AI about my portfolio" ask={{ scope: 'portfolio', question: 'Summarize my portfolio: holdings value, P&L, cash and any data-quality limitations.' }} />
+          <AskAiLink label="Check my risk" ask={{ scope: 'risk', question: 'Check my portfolio risk: which checks breach, which pass, and which cannot be assessed?' }} />
         </div>
 
       </div>
@@ -336,6 +341,8 @@ export default function BrokerPortfolio() {
                                 <button type="button" onClick={() => void trade(p.instrument_id!)}>
                                   Trade
                                 </button>
+                                <AskAiLink description={`Ask AI about ${p.symbol}`} ask={{ scope: 'portfolio',
+                                  question: `Explain my ${p.symbol} ${tab === 'holdings' ? 'holding' : 'position'}: quantity, average cost, current value and P&L, and any data-quality limits.` }} />
                                 {tab === 'positions' && p.quantity != null && p.quantity !== 0 && (
                                   <button
                                     type="button"
