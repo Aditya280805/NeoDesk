@@ -9,7 +9,7 @@
     "candidates": 3
   },
   "exclusion_counts": {
-    "wide_spread": 1
+    "call_stale": 1
   },
   "opportunities": [
     {
@@ -40,7 +40,7 @@
       "underlying": "GAMMA",
       "expiry": "2026-12-29",
       "flags": [
-        "wide_spread"
+        "call_stale"
       ],
       "metrics": {
         "call_contract_id": "GAMMA-CE",

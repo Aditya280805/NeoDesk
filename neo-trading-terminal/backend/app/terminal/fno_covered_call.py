@@ -8,6 +8,11 @@ from decimal import Decimal, InvalidOperation, localcontext
 from app.terminal.catalogue import IST
 from app.terminal.quant_compliance import published_mwpl_status
 
+BLOCKING_FLAGS = frozenset({
+    "mwpl_unknown", "mwpl_banned", "spot_unavailable", "spot_stale", "call_stale",
+    "call_unavailable", "no_usable_bid", "crossed_quote", "bid_size_shortfall",
+})
+
 SPREAD_LIMIT = Decimal("0.15")
 
 
@@ -86,7 +91,7 @@ def covered_call_candidates(instruments, banned_symbols, cutoff, expiry_session_
     banned = None if banned_symbols is None else set(banned_symbols)
     session = cutoff.astimezone(IST).date()
     exclusions = Counter()
-    coverage = Counter(stock_calls=0, candidates=0, ranked=0, flagged=0)
+    coverage = Counter(stock_calls=0, candidates=0, ranked=0, flagged=0, blocked=0, soft_flagged=0)
     opportunities = []
     for call in instruments:
         if call["segment"] != "nse_fo" or call["kind"] != "OPTION" or call["option_type"] != "CE":
@@ -94,6 +99,8 @@ def covered_call_candidates(instruments, banned_symbols, cutoff, expiry_session_
         symbol = call["underlying"]
         matches = stocks.get(symbol, [])
         if not matches:
+            if call.get("instrument_type") == "OPTSTK":
+                exclusions["stock_unavailable"] += 1
             continue
         coverage["stock_calls"] += 1
         if len(matches) != 1 or call.get("instrument_type") != "OPTSTK":
@@ -176,9 +183,16 @@ def covered_call_candidates(instruments, banned_symbols, cutoff, expiry_session_
         metrics.update(earnings_in_window=None, earnings_reason="no_corporate_calendar_source")
         exclusions.update(flags)
         coverage["flagged" if flags else "ranked"] += 1
-        opportunities.append(dict(
+        blocked = bool(BLOCKING_FLAGS.intersection(flags))
+        if flags:
+            coverage["blocked" if blocked else "soft_flagged"] += 1
+        opportunities.append(dict(blocked=blocked,
             underlying=symbol, expiry=expiry, metrics=metrics, flags=flags,
             legs=[dict(instrument_id=stock["id"], quantity=lot, side="long"),
                   dict(instrument_id=call["id"], quantity=lot, side="short")],
         ))
+    observed = [row for row in opportunities if row["metrics"]["call_quote_at"]]
+    coverage["universe"] = dict(budget=3000, expiries=2, strike_band="spot..+15%",
+                                symbols_covered=len({row["underlying"] for row in observed}),
+                                contracts_covered=len(observed))
     return opportunities, dict(coverage), dict(exclusions)

@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from app.terminal.catalogue import IST
 from app.terminal.fno_ban import load_ban_report
-from app.terminal.fno_covered_call import covered_call_candidates
+from app.terminal.fno_covered_call import BLOCKING_FLAGS, covered_call_candidates
 
 _recent = deque(maxlen=3)
 _lock = Lock()
@@ -58,12 +58,12 @@ def snapshot(db, dsn, definition, now, market, run_id=None, rate_percent=None):
 
 
 def page(run, offset, limit, underlying, expiry, sort_by, include_flagged):
-    rows = [r for r in run["opportunities"] if (include_flagged or not r["flags"])
+    rows = [r for r in run["opportunities"] if (include_flagged or BLOCKING_FLAGS.isdisjoint(r["flags"]))
             and (not underlying or r["underlying"] == underlying) and (not expiry or r["expiry"] == str(expiry))]
     def order(row):
         value = row["metrics"][sort_by]
-        return bool(row["flags"]), value is None, -Decimal(value or "0"), row["metrics"]["call_contract_id"]
+        return bool(BLOCKING_FLAGS.intersection(row["flags"])), value is None, -Decimal(value or "0"), row["metrics"]["call_contract_id"]
     rows.sort(key=order)
     return dict(run, total=len(rows), opportunities=[
-        dict(row, metrics={k: v for k, v in row["metrics"].items() if k != "analysis_quotes"})
+        dict(row, blocked=bool(BLOCKING_FLAGS.intersection(row["flags"])), metrics={k: v for k, v in row["metrics"].items() if k != "analysis_quotes"})
         for row in rows[offset:offset + limit]])

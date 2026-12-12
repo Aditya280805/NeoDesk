@@ -55,7 +55,7 @@ def test_exclusions_are_flagged_and_auditable(changes, banned, flag):
 def test_candidate_contract():
     rows, _, _ = covered_call_candidates(fixtures(VALID), [], NOW, CLOSE, AGE)
     row, = rows
-    assert set(row) == {"underlying", "expiry", "metrics", "flags", "legs"}
+    assert set(row) == {"underlying", "expiry", "metrics", "flags", "legs", "blocked"}
     assert row["flags"] == []
     assert set(row["metrics"]) == {
         "iv", "delta", "prob_called", "iv_reason", "iv_price_basis", "breakeven",
@@ -111,3 +111,16 @@ def test_risk_reprices_mid_and_preserves_bid_facts():
     assert covered_call_risk(1000, 20, 19, 1050, 30, 6)["iv_price_basis"] == "bid"
     assert covered_call_risk(1000, 20, 22, 1050, 30, None)["reason"] == "risk_free_rate_unconfigured"
     assert covered_call_risk(1000, 20, 22, 1050, 0, 6)["iv"] is None
+
+
+def test_blocked_and_soft_rows():
+    from app.terminal.fno_live_rankings import page
+
+    rows = []
+    for banned, blocked in [(None, True), (["TEST"], True), ([], False)]:
+        candidates, counts, _ = covered_call_candidates(fixtures(dict(VALID, ask="24")), banned, NOW, CLOSE, AGE)
+        assert candidates[0]["blocked"] is blocked
+        assert counts["ranked"] + counts["soft_flagged"] + counts["blocked"] == counts["candidates"]
+        rows.extend(candidates)
+    view = page({"opportunities": rows}, 0, 5, None, None, "annualized_yield_pct", False)
+    assert [row["flags"] for row in view["opportunities"]] == [["wide_spread"]]
