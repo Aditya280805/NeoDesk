@@ -79,3 +79,23 @@ test('collars rank by net yield and preserve a zero maximum loss filter', () => 
   assert.equal(params.get('max_loss_pct'), '0')
   assert.equal(new URLSearchParams(lib.rankingQuery(lib.defaults, false, 0, '')).get('max_loss_pct'), null)
 })
+test('drawer key figures are formatted and raw values are rounded', () => {
+  const row = { metrics: { annualized_yield_pct: '28.571428571', downside_cushion_pct: '1.3307', prob_called: '0.349', iv: '0.2543',
+    breakeven: '1282.7', liquidity_score: '76.88', if_called_return_pct: '3.64', gross_premium_per_lot: '1989.5', spread_ratio: '0.0346820809' } }
+  const figures = Object.fromEntries(lib.keyFigures(row).map(f => [f.key, f.value]))
+  assert.equal(figures.annualized_yield_pct, '28.57%')
+  assert.equal(figures.prob_called, '34.90%')
+  assert.equal(figures.iv, '25.43%')
+  assert.equal(figures.breakeven, '₹1282.70')
+  assert.equal(figures.liquidity_score, '76.9 / 100')
+  assert.equal(lib.rawValue('spread_ratio', '0.0346820809'), '0.0347')
+  assert.equal(lib.rawValue('call_contract_id', 'ce-X'), 'ce-X')
+  assert.equal(lib.rawValue('lot_size', 115), '115')
+  assert.equal(lib.rawValue('iv', null), '—')
+})
+test('drawer only lists saved fields on the Details tab, folded under key figures', () => {
+  const drawer = source('components/opportunities/OpportunityDrawer.tsx')
+  assert.match(drawer, /keyFigures\(row\)/)
+  assert.match(drawer, /<details/)
+  assert.match(drawer, /action === 'details' &&/)
+})

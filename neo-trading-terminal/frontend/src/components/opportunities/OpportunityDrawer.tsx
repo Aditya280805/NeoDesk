@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { api, failure } from '@/lib/api'
-import { draftRules, seedLegs, percent, type Candidate, type Result, type Ranking } from '@/lib/opportunities'
+import { draftRules, keyFigures, rawValue, seedLegs, type Candidate, type Result, type Ranking } from '@/lib/opportunities'
 import { isResolution, type DraftResolution, type StrategyDraft } from '@/lib/strategyDraft'
 import StrategyDraftCard from '@/components/StrategyDraftCard'
 import WhatIfRiskPanel from '@/components/WhatIfRiskPanel'
@@ -72,16 +72,20 @@ export default function OpportunityDrawer({ selection, owned, close }: {
       {row.flags.map(flag => <p key={flag}>{explanations[flag] ?? flag.replaceAll('_', ' ')}</p>)}
       {action === 'risk' && <WhatIfRiskPanel seed={seed} />}
       {action === 'draft' && <Draft row={row} />}
-      <h3>Covered call</h3>
-      {row.legs.map(leg => <p key={leg.instrument_id}>{leg.side === 'long' ? 'Long stock' : 'Short call'} · {leg.quantity} units · {leg.instrument_id}</p>)}
-      <a className="text-link" href={`/options-platform/?run=${run.id}&opportunity=${row.id}`}>Analyze saved quotes ↗</a>
-      <dl className="finder-metrics">{Object.entries(row.metrics).map(([key, value]) => {
-        const fraction = key === 'iv' || key === 'prob_called'
-        const display = fraction || key.endsWith('_pct') || key === 'risk_adjusted_yield'
-          ? percent(value, fraction) : value ?? '—'
-        return <div key={key}><dt>{definitions[key]?.label ?? key.replaceAll('_', ' ')}</dt>
-          <dd>{display}</dd>{definitions[key] && <dd className="fine-print">{definitions[key].formula}</dd>}</div>
-      })}</dl>
+      {action === 'details' && <>
+        <dl className="finder-metrics finder-key-figures">{keyFigures(row).map(figure =>
+          <div key={figure.key}><dt>{figure.label}</dt><dd>{figure.value}</dd>
+            {definitions[figure.key] && <dd className="fine-print">{definitions[figure.key].formula}</dd>}</div>)}</dl>
+        <h3>Covered call</h3>
+        {row.legs.map(leg => <p key={leg.instrument_id}>{leg.side === 'long' ? 'Long stock' : 'Short call'} · {leg.quantity} units · {leg.instrument_id}</p>)}
+        <a className="text-link" href={`/options-platform/?run=${run.id}&opportunity=${row.id}`}>Analyze saved quotes ↗</a>
+        <details className="finder-raw">
+          <summary>All saved fields</summary>
+          <dl className="finder-metrics">{Object.entries(row.metrics).map(([key, value]) =>
+            <div key={key}><dt>{definitions[key]?.label ?? key.replaceAll('_', ' ')}</dt>
+              <dd>{rawValue(key, value)}</dd></div>)}</dl>
+        </details>
+      </>}
       <p className="fine-print">{run.source} · {run.calculator_version} · {run.input_cutoff}</p>
     </article>
   </dialog>

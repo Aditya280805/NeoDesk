@@ -44,3 +44,15 @@ def test_filters_and_private_holdings():
     run["opportunities"][0]["metrics"]["prob_called"] = None
     result = page(run, 0, 10, None, None, "prob_called", False, max_prob_called=1)
     assert result["filter_exclusions"] == {"max_prob_called": 1}
+
+
+def test_clean_rows_rank_before_soft_flagged_and_blocked():
+    run = load_ranking_run()
+    alpha, beta = run["opportunities"][0], run["opportunities"][1]
+    assert float(alpha["metrics"]["annualized_yield_pct"]) > float(beta["metrics"]["annualized_yield_pct"])
+    alpha["flags"] = ["wide_spread"]
+    result = page(run, 0, 10, None, None, "annualized_yield_pct", True)
+    order = [(r["underlying"], r["blocked"], bool(r["flags"])) for r in result["opportunities"]]
+    assert order[0][0] == "BETA", order
+    assert order[1][0] == "ALPHA" and not order[1][1], order
+    assert all(row[1] for row in order[2:]), order

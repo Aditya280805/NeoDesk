@@ -78,3 +78,31 @@ export function draftRules(row: Candidate) {
 export function percent(value: string | number | null | undefined, fraction = false) {
   return value == null ? '—' : (Number(value) * (fraction ? 100 : 1)).toFixed(2) + '%'
 }
+
+const money = (value: string | number | null | undefined) =>
+  value == null || !Number.isFinite(Number(value)) ? '—' : '₹' + Number(value).toFixed(2)
+
+/** The figures a trader reads first, already formatted. Values come only from the saved row. */
+export function keyFigures(row: Pick<Candidate, 'metrics'>) {
+  const m = row.metrics
+  const score = m.liquidity_score == null ? '—' : Number(m.liquidity_score).toFixed(1) + ' / 100'
+  return [
+    { key: 'annualized_yield_pct', label: 'Annualized yield', value: percent(m.annualized_yield_pct) },
+    { key: 'downside_cushion_pct', label: 'Downside cushion', value: percent(m.downside_cushion_pct) },
+    { key: 'prob_called', label: 'Chance of being called', value: percent(m.prob_called, true) },
+    { key: 'iv', label: 'Implied volatility', value: percent(m.iv, true) },
+    { key: 'breakeven', label: 'Breakeven', value: money(m.breakeven) },
+    { key: 'if_called_return_pct', label: 'Return if called', value: percent(m.if_called_return_pct) },
+    { key: 'gross_premium_per_lot', label: 'Premium per lot', value: money(m.gross_premium_per_lot) },
+    { key: 'liquidity_score', label: 'Liquidity', value: score },
+  ]
+}
+
+/** Raw saved fields: long decimals rounded to 4 places, text left as is. */
+export function rawValue(key: string, value: string | number | null | undefined) {
+  if (value == null || value === '') return '—'
+  if (typeof value === 'number') return Number.isInteger(value) ? String(value) : value.toFixed(4)
+  if (!/^-?\d+(\.\d+)?$/.test(value) || key.endsWith('_id')) return value
+  const [, decimals = ''] = value.split('.')
+  return decimals.length > 4 ? Number(value).toFixed(4) : value
+}
