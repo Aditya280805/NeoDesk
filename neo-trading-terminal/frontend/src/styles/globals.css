@@ -42,7 +42,7 @@
 }
 
 /* Graphite dark surfaces with a muted green accent. */
-html.dark, .auth-page {
+html.dark {
   --bg: #1B1B1C;
   --panel: #222222;
   --surface: #272827;

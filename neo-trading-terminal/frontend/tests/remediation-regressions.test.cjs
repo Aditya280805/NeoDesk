@@ -77,8 +77,8 @@ test('wsService.disconnect resets reconnecting flag so future reconnects still w
   assert.equal(pending.length, 1, 'Expected reconnect timer to be scheduled after prior disconnect')
 })
 
-test('index.tsx uses shared useQuotes, keeps { ids: [i.id] }, and separates error slots', () => {
-  const src = fs.readFileSync(path.join(__dirname, '../src/pages/index.tsx'), 'utf8')
+test('dashboard uses shared useQuotes, keeps { ids: [i.id] }, and separates error slots', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../src/pages/dashboard.tsx'), 'utf8')
   assert.match(src, /useQuotes/, 'Markets page should use shared useQuotes hook')
   assert.doesNotMatch(src, /setInterval\s*\(/, 'Markets page must not duplicate ad-hoc setInterval quote polling')
   assert.match(src, /\{\s*ids:\s*\[\s*i\.id\s*\]\s*\}/, 'Watchlist POST must send { ids: [i.id] } matching QuoteRequest')

@@ -1,7 +1,10 @@
-param([switch]$SkipBuild, [string]$PythonPath = 'backend/.venv/Scripts/python.exe')
+param(
+    [switch]$SkipBuild,
+    [string]$PythonPath = 'backend/.venv/Scripts/python.exe',
+    [ValidateRange(1, 65535)][int]$Port = 8000
+)
 $ErrorActionPreference = 'Stop'
 $terminalRoot = $PSScriptRoot
-$port = 8000
 $terminalPython = if ([System.IO.Path]::IsPathRooted($PythonPath)) { $PythonPath } else { Join-Path $terminalRoot $PythonPath }
 if (-not (Test-Path -LiteralPath $terminalPython)) {
     throw 'Backend virtual environment missing. Follow the fresh-install steps in README.md.'
@@ -16,7 +19,20 @@ if (-not $SkipBuild) {
 if (-not (Test-Path -LiteralPath (Join-Path $terminalRoot 'frontend\out\index.html'))) {
     throw 'Frontend export missing. Run without -SkipBuild first.'
 }
-Write-Host "Open http://127.0.0.1:$port -- frontend and backend share this address."
+$terminalUrl = "http://127.0.0.1:$Port"
+if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
+    try {
+        $terminalHealth = Invoke-RestMethod -Uri "$terminalUrl/api/health" -TimeoutSec 3
+    } catch {
+        throw "Port $Port is already in use. Start NeoDesk with -Port and an available port."
+    }
+    if ($terminalHealth.status -ne 'healthy' -or -not $terminalHealth.version) {
+        throw "Port $Port is already in use. Start NeoDesk with -Port and an available port."
+    }
+    Write-Host "NeoDesk is already running at $terminalUrl"
+    return
+}
+Write-Host "Open $terminalUrl -- frontend and backend share this address."
 $previousDatabaseUrl = $env:DATABASE_URL
 Push-Location (Join-Path $terminalRoot 'backend')
 try {
@@ -29,7 +45,7 @@ try {
         $password = [uri]::EscapeDataString($credential.GetNetworkCredential().Password)
         $env:DATABASE_URL = "postgresql://neodesk_reader:${password}@127.0.0.1:5433/neodesk"
     }
-    & $terminalPython -m uvicorn app.main:app --host 127.0.0.1 --port $port --workers 1
+    & $terminalPython -m uvicorn app.main:app --host 127.0.0.1 --port $Port --workers 1
     if ($LASTEXITCODE -ne 0) { throw 'NeoDesk server exited with an error.' }
 } finally {
     $env:DATABASE_URL = $previousDatabaseUrl

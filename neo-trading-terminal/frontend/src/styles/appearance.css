@@ -1,0 +1,78 @@
+/* Public pages share the workspace palette and the theme class set before paint. */
+:root {
+  --brand-blue: #205bd7;
+  --link-blue: #1b4b8f;
+  --hero-halo: #c0d8ff;
+  --hero-sky: #eaf2ff;
+  --hero-dot: #8faede;
+  --preview-edge: #d5e1f3;
+  --preview-rim: #f8fbff;
+  --preview-shadow: #22416d44;
+  --preview-gain: #007963;
+  --preview-loss: #c53b48;
+  --chart-label: #596d8b;
+  --chart-line: #346bea;
+  --auth-trace: #6193e6;
+}
+html.dark {
+  --brand-blue: #91b8ff;
+  --link-blue: #a8c5ff;
+  --hero-halo: #1b3965;
+  --hero-sky: #1e293b;
+  --hero-dot: #5573a0;
+  --preview-edge: #43536b;
+  --preview-rim: #29303b;
+  --preview-shadow: #0009;
+  --preview-gain: #47dfba;
+  --preview-loss: #ff898e;
+  --chart-label: #b0bdd2;
+  --chart-line: #79a7ff;
+  --auth-trace: #81acff;
+}
+
+header button.theme-switch {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text);
+  background: transparent;
+}
+header button.theme-switch:hover {
+  color: var(--link-blue);
+  background: var(--panel-hover);
+}
+.theme-switch > span { display: grid; place-items: center; width: 100%; height: 100%; }
+.theme-switch .theme-to-light,
+.dark .theme-switch .theme-to-dark { display: none; }
+.dark .theme-switch .theme-to-light { display: grid; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .theme-switch svg { transition: transform .28s ease-out; }
+  .theme-switch:hover svg { transform: rotate(-20deg); }
+  .theme-switch:active svg { transform: scale(.82); }
+
+  /* A single composited reveal keeps text and its background in the same theme. */
+  html:active-view-transition-type(appearance) .workspace-brand,
+  html:active-view-transition-type(appearance) .auth-wordmark,
+  html:active-view-transition-type(appearance) header a:first-child {
+    view-transition-name: none;
+  }
+  html:active-view-transition-type(appearance)::view-transition-old(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+  html:active-view-transition-type(appearance)::view-transition-new(root) {
+    mix-blend-mode: normal;
+    animation: reveal-theme .42s cubic-bezier(.32,.72,.25,1) both;
+  }
+  @keyframes reveal-theme {
+    from { clip-path: circle(0 at var(--theme-x) var(--theme-y)); }
+    to { clip-path: circle(145vmax at var(--theme-x) var(--theme-y)); }
+  }
+}
+
