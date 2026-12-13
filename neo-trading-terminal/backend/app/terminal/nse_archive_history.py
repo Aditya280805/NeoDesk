@@ -64,6 +64,10 @@ class NseArchive:
             row = c.execute('SELECT min(day) FROM nse_daily_history.calls WHERE symbol = %s AND lot IS NOT NULL', [symbol]).fetchone()
         return row[0] if row else None
 
+    def has_puts(self):
+        with self._conn() as c:
+            return bool(c.execute("SELECT to_regclass('nse_daily_history.puts')").fetchone()[0])
+
     def option_expiries(self, symbol):
         """Every expiry the archive has calls (or puts) for, newest first."""
         with self._conn() as c:

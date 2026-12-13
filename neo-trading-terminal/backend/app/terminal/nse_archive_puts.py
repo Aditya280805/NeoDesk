@@ -12,7 +12,12 @@ from app.terminal.nse_eod_options import MAX_ZIP_BYTES, archive_rows
 
 
 def import_puts(db, payload, session):
-    values = {}
+    """Returns (rows written, contracts dropped as ambiguous).
+
+    A corporate event can end several contracts early on the same day (IDFC, Oct 2024): they then share
+    symbol, actual expiry and strike, so neither price can be tied to one contract. Those are dropped.
+    """
+    values, clashes = {}, set()
     for row in archive_rows(payload, session):
         if row["FinInstrmTp"] != "STO" or row["OptnTp"] != "PE":
             continue
@@ -31,8 +36,11 @@ def import_puts(db, payload, session):
             raise ValueError("Fractional put lot size")
         key = (symbol, session, expiry, strike)
         if key in values:
-            raise ValueError("Duplicate put contract in archive")
+            clashes.add(key)
+            continue
         values[key] = (*key, close, int(lot))
+    for key in clashes:
+        del values[key]
 
     with db.transaction(), db.cursor() as cursor:
         cursor.execute("""
@@ -50,7 +58,7 @@ def import_puts(db, payload, session):
             ON CONFLICT (symbol, day, expiry, strike)
             DO UPDATE SET close=excluded.close, lot=excluded.lot
         """, values.values())
-    return len(values)
+    return len(values), len(clashes)
 
 
 def main():
@@ -68,8 +76,8 @@ def main():
         with path.open("rb") as source:
             payload = source.read(MAX_ZIP_BYTES + 1)
         with psycopg.connect(dsn, connect_timeout=5) as db:
-            count = import_puts(db, payload, session)
-        print(f"{session} imported {count} stock-put closes")
+            count, dropped = import_puts(db, payload, session)
+        print(f"{session} imported {count} stock-put closes" + (f", dropped {dropped} ambiguous" if dropped else ""))
 
 
 if __name__ == "__main__":

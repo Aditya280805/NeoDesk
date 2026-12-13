@@ -679,3 +679,17 @@ history panel of saved chats.
 - **Page.** `pages/options-chat.tsx` with `components/chat/` (`AnswerBody`, `ChatHistory`, `MarketChip`).
   The market for options questions is a chip in the composer; the data behind each answer folds under it.
   The separate evidence column and the per-minute refresh were removed: asking again fetches fresh data.
+
+## Stock puts in the NSE archive: short puts and collars
+
+- `python -m app.terminal.nse_fo_download <folder> --start 2024-01-01` fetches NSE's daily F&O bhavcopy ZIPs
+  (UDiFF format; NSE serves these from January 2024 only). One file at a time with a pause, skips files it has,
+  remembers days NSE did not publish, and backs off then stops if throttled.
+- `python -m app.terminal.nse_archive_puts <zips...>` (needs `NSE_ARCHIVE_WRITE_DSN`) loads stock-put closes into
+  `nse_daily_history.puts`. Contracts that clash after an early expiry (IDFC merger, Oct 2024) are dropped and counted.
+- Backtest kind `short_put` (`ShortPutEngine`): sell one put at the bid, set aside strike x quantity as cash
+  (cash-secured), settle max(strike - expiry close, 0) at expiry. Chat drafts accept "short put"; capital defaults
+  to the largest cycle's strike x quantity.
+- Collars now run on the archive when the puts table exists; otherwise the draft reports `puts_not_loaded`.
+- Real RELIANCE runs, Nov 2024 to Nov 2026, 25 cycles, daily closes, no costs: short put 3% OTM -5.16%
+  (10 of 25 assigned); collar call 3% / put 5% +3.89%; covered call 3% +4.52%.

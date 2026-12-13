@@ -248,9 +248,17 @@ class SpreadEngine(HistoricalEngine):
     Holds no stock. Both legs share one expiry and one settlement price; the spread's value at expiry,
     max(S-K_long,0)-max(S-K_short,0), is credited in cash (physical delivery of both legs nets to this).
     """
+    KIND='bull_call_spread'
+
+    def _leg_ids(self,e):return [e.long_call_contract_id,e.call_contract_id]
+
+    def _check_terms(self,terms,e):
+        long,short=terms
+        if any(t['kind']!='call' or t['underlying_id']!=e.stock_contract_id for t in terms):raise ValueError('selection_identity_invalid')
+        if long['expiry']!=short['expiry'] or num(long['strike'])>=num(short['strike']):raise ValueError('selection_expiry_invalid')
     def __init__(self,dataset,request):
         self.dataset=dataset;self.request=BacktestRequest.model_validate(request);self.rows=dataset['rows']
-        if self.request.kind!='bull_call_spread':raise ValueError('spread_engine_kind')
+        if self.request.kind!=self.KIND:raise ValueError('spread_engine_kind')
         self.start=stamp(self.request.start);self.end=stamp(self.request.end)
         self.quotes={};self.contracts={};self.settlements={}
         for r in self.rows:
@@ -260,13 +268,11 @@ class SpreadEngine(HistoricalEngine):
         def covered(id,t):return any(w['contract_id']==id and stamp(w['start'])<=t<=stamp(w['end']) for w in declared)
         self.plans=[];self.events=[];previous_end=None;relevant=set()
         for i,e in enumerate(self.request.entries):
-            decision=stamp(e.decision_at);ids=[e.long_call_contract_id,e.call_contract_id];relevant.update(ids)
+            decision=stamp(e.decision_at);ids=self._leg_ids(e);relevant.update(ids)
             terms=[self.contract(id,decision) for id in ids]
             if any(t is None for t in terms):raise ValueError('decision_evidence_missing')
-            long,short=terms
-            if any(t['kind']!='call' or t['underlying_id']!=e.stock_contract_id for t in terms):raise ValueError('selection_identity_invalid')
-            if long['expiry']!=short['expiry'] or num(long['strike'])>=num(short['strike']):raise ValueError('selection_expiry_invalid')
-            if short['expiry']<=e.decision_at.date().isoformat():raise ValueError('expiry_not_future')
+            self._check_terms(terms,e)
+            if terms[-1]['expiry']<=e.decision_at.date().isoformat():raise ValueError('expiry_not_future')
             events=[]
             for t in terms:
                 ss=[x for x in self.settlements.get(t['contract_id'],[]) if when(x['effective_at']).astimezone(e.decision_at.tzinfo).date().isoformat()==t['expiry'] and x['verified']=='true' and x['settlement_rule']==t['settlement_rule']]
@@ -345,10 +351,66 @@ class SpreadEngine(HistoricalEngine):
         del s['positions'][str(p['index'])]
 
 
+class ShortPutEngine(SpreadEngine):
+    """Cash-secured short put: sell one put, keep the premium, settle max(K-S,0) at expiry.
+
+    Cash equal to strike x quantity is set aside for each position, so quantity is capped by cash.
+    Assignment is treated as buying at the strike and selling at the expiry close (the shortfall is paid in cash).
+    """
+    KIND='short_put'
+
+    def _leg_ids(self,e):return [e.put_contract_id]
+
+    def _check_terms(self,terms,e):
+        if terms[0]['kind']!='put' or terms[0]['underlying_id']!=e.stock_contract_id:raise ValueError('selection_identity_invalid')
+
+    def _entry(self,s,p,at):
+        e=p['entry'];term=p['terms'][0];id=term['contract_id'];q=e['quantity'];quotes=p['quotes'];cost=self.request.costs
+        lot=int(term['lot_size'])
+        if q%lot:raise ValueError('quantity_lot_mismatch')
+        qty=q if quotes else 0
+        if quotes:
+            if 'bid_quantity' in quotes[0]:qty=min(qty,int(num(quotes[0]['bid_quantity'])))
+            elif self.request.fill_policy=='depth_required':qty=0
+        qty=qty//lot*lot
+        slip=cost.slippage_per_unit
+        price=num(quotes[0]['bid'])-slip if quotes else ZERO
+        if price<=0:qty=0
+        fees=cost.opening_fee_inr
+        reserved=sum(num(x['collateral']) for x in s['positions'].values())
+        available=num(s['cash'])-reserved-fees
+        strike=num(term['strike'])
+        if qty:qty=min(qty,max(0,int(available/(strike*lot)))*lot)
+        trade=dict(index=p['index'],decision_at=e['decision_at'],filled_at=at,quantity=qty,requested_quantity=q,unfilled_quantity=q-qty,status='filled' if qty==q else 'partial' if qty else 'no_fill',legs=[])
+        s['trades'].append(trade)
+        if not qty:return
+        s['inventory'][id]=text(num(s['inventory'].get(id,'0'))-qty)
+        self._cash(s,at,qty*price,'fill',id)
+        trade['legs'].append(dict(contract_id=id,side='sell',quantity=qty,price=text(price)))
+        self._cash(s,at,-fees,'opening_fees');s['total_fees']=text(num(s['total_fees'])+fees)
+        s['slippage_cost']=text(num(s['slippage_cost'])+slip*qty)
+        s['positions'][str(p['index'])]=dict(quantity=qty,option_ids=[id],strike=term['strike'],premium=text(price),opening_fees=text(fees),collateral=text(strike*qty))
+
+    def _expiry(self,s,p,at):
+        position=s['positions'].get(str(p['index']))
+        if not position:return
+        qty=num(position['quantity']);price=num(p['settlements'][0]['price'])
+        loss=max(num(position['strike'])-price,ZERO)
+        if loss:self._cash(s,at,-qty*loss,'put_assignment',position['option_ids'][0])
+        id=position['option_ids'][0];s['inventory'][id]='0'
+        fee=self.request.costs.expiry_fee_inr
+        self._cash(s,at,-fee,'expiry_fees',id);s['total_fees']=text(num(s['total_fees'])+fee)
+        total=qty*(num(position['premium'])-loss)-num(position['opening_fees'])-fee
+        s['attribution'].append(dict(index=p['index'],settlement_price=text(price),basis_label='put_premium',premium=position['premium'],assignment_loss=text(loss),
+            realised_profit=text(total),expiry_total_profit=text(total),expiry_difference=None,expiry_expected_profit=None,
+            status='assigned' if loss else 'expired_worthless',calculation_version='options-strategy.1'))
+        del s['positions'][str(p['index'])]
+
+
 def make_engine(dataset,request):
     """The engine for a request's strategy kind."""
     kind=request.kind if isinstance(request,BacktestRequest) else request.get('kind')
-    return SpreadEngine(dataset,request) if kind=='bull_call_spread' else HistoricalEngine(dataset,request)
+    return {'bull_call_spread':SpreadEngine,'short_put':ShortPutEngine}.get(kind,HistoricalEngine)(dataset,request)
 
 
 def run_backtest(dataset,request):

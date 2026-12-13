@@ -92,8 +92,8 @@ def test_postgres_archive_reads_puts_and_supports_legacy_calls_only():
             with ZipFile(BytesIO(archive_bytes(day, expiry))) as source, ZipFile(payload, "w") as target:
                 csv = source.read(archive_name(day)).decode()
                 target.writestr(archive_name(day), csv.replace("NIFTY,IDO", "ABC,STO").replace("25000", "95"))
-            assert import_puts(db, payload.getvalue(), day) == 1
-            assert import_puts(db, payload.getvalue(), day) == 1
+            assert import_puts(db, payload.getvalue(), day) == (1, 0)
+            assert import_puts(db, payload.getvalue(), day) == (1, 0)
             assert db.execute("SELECT count(*) FROM nse_daily_history.puts").fetchone()[0] == 1
             dataset = archive.dataset("ABC", start=day, end=day)
             put, = [r for r in dataset["rows"] if r.get("kind") == "put"]
@@ -101,3 +101,26 @@ def test_postgres_archive_reads_puts_and_supports_legacy_calls_only():
         finally:
             db.execute("DROP TABLE IF EXISTS nse_daily_history.puts, nse_daily_history.calls, nse_daily_history.stocks")
             db.execute("DROP SCHEMA nse_daily_history")
+
+
+def test_import_puts_drops_contracts_that_clash_after_an_early_expiry():
+    """Two contracts cut short to the same day share a key; neither is kept, the rest of the day loads."""
+    from datetime import date
+    from unittest.mock import MagicMock
+    from app.terminal import nse_archive_puts
+
+    day = date(2024, 10, 7)
+    row = lambda name, nominal, actual, strike, close: dict(
+        FinInstrmTp='STO', OptnTp='PE', TradDt=day.isoformat(), BizDt=day.isoformat(), TckrSymb='IDFC',
+        XpryDt=nominal, FininstrmActlXpryDt=actual, StrkPric=strike, ClsPric=close, NewBrdLotQty='5000', FinInstrmNm=name)
+    rows = [row('a', '2024-10-31', '2024-10-09', '121', '10.5'), row('b', '2024-11-28', '2024-10-09', '121', '11.7'),
+            row('c', '2024-10-31', '2024-10-31', '125', '12')]
+    original = nse_archive_puts.archive_rows
+    nse_archive_puts.archive_rows = lambda payload, session: rows
+    try:
+        db = MagicMock()
+        assert nse_archive_puts.import_puts(db, b'', day) == (1, 1)
+        written = list(db.cursor().__enter__().executemany.call_args[0][1])
+        assert [(r[3], r[4]) for r in written] == [(nse_archive_puts.Decimal('125'), nse_archive_puts.Decimal('12'))]
+    finally:
+        nse_archive_puts.archive_rows = original

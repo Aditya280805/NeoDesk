@@ -35,7 +35,7 @@ Inr = Annotated[Decimal, Field(ge=0, le=Decimal('1e12'), max_digits=20, decimal_
 class StrategyDraft(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True)
     version: Literal['strategy-draft.1'] = 'strategy-draft.1'
-    kind: Literal['covered_call', 'collar', 'bull_call_spread']
+    kind: Literal['covered_call', 'collar', 'bull_call_spread', 'short_put']
     underlying_id: str = Field(min_length=1, max_length=120)
     source: Literal['import', 'nse_archive'] = 'import'
     dataset_id: UUID | None = None
@@ -57,8 +57,8 @@ class StrategyDraft(BaseModel):
 
     @model_validator(mode='after')
     def consistent(self):
-        if self.kind == 'collar' and self.put_otm_percent is None:
-            raise ValueError('A collar needs a put OTM percent')
+        if self.kind in ('collar', 'short_put') and self.put_otm_percent is None:
+            raise ValueError('This strategy needs a put OTM percent')
         if self.kind in ('covered_call', 'bull_call_spread') and self.put_otm_percent is not None:
             raise ValueError('This strategy has no put leg')
         if self.kind == 'bull_call_spread':
@@ -68,8 +68,6 @@ class StrategyDraft(BaseModel):
                 raise ValueError('The bought call must be below the sold call')
         elif self.long_call_otm_percent is not None:
             raise ValueError('Only a bull call spread has a bought call')
-        if self.source == 'nse_archive' and self.kind == 'collar':
-            raise ValueError('The NSE archive has no put prices, so collars need an imported dataset')
         if self.start_date and self.end_date and self.start_date >= self.end_date:
             raise ValueError('Start date must be before end date')
         return self
@@ -194,15 +192,15 @@ def resolve_draft(dataset, draft, *, dataset_id):
     data_start, data_end = dataset['range']['start'], dataset['range']['end']
     window_start = max(data_start, datetime.combine(draft.start_date, datetime.min.time(), IST).astimezone(timezone.utc).isoformat()) if draft.start_date else data_start
     window_end = min(data_end, datetime.combine(draft.end_date, datetime.max.time(), IST).astimezone(timezone.utc).isoformat()) if draft.end_date else data_end
-    sides = ('call', 'put') if draft.kind == 'collar' else ('call',)
+    sides = ('call', 'put') if draft.kind == 'collar' else ('put',) if draft.kind == 'short_put' else ('call',)
     option_ids = {side: sorted({r['contract_id'] for rows in index.contracts.values() for r in rows
                                 if r.get('kind') == side and r.get('underlying_id') == draft.underlying_id}) for side in sides}
     # Expiries past the last data row stay in the list so they are reported as skipped, not silently dropped.
     last_expiry = draft.end_date.isoformat() if draft.end_date else '9999-12-31'
-    expiries = sorted({r['expiry'] for id in option_ids['call'] for r in index.contracts[id]
+    expiries = sorted({r['expiry'] for id in option_ids[sides[0]] for r in index.contracts[id]
                        if _ist_date(window_start).isoformat() <= r['expiry'] <= last_expiry})
     if not expiries:
-        issues.append({'code': 'no_expiries_in_range', 'detail': 'No call expiries for this underlying fall inside the chosen dates.'})
+        issues.append({'code': 'no_expiries_in_range', 'detail': f'No {sides[0]} expiries for this underlying fall inside the chosen dates.'})
     intervals = [w['interval_seconds'] for w in dataset['declaration']['expected_intervals']]
     max_age = draft.quote_max_age_seconds or min(86400, max(60, max(intervals, default=60)))
     if draft.quote_max_age_seconds is None:
@@ -251,7 +249,8 @@ def resolve_draft(dataset, draft, *, dataset_id):
                         legs['long_call'] = _nearest(lower, spot * (1 + draft.long_call_otm_percent / 100), prefer_higher=False)
                 else:
                     target = spot * (1 - draft.put_otm_percent / 100)
-                    pool = [p for p in pool if _num(p['strike']) <= _num(legs['call']['strike'])]
+                    if 'call' in legs:
+                        pool = [p for p in pool if _num(p['strike']) <= _num(legs['call']['strike'])]
                     if pool:
                         legs['put'] = _nearest(pool, target, prefer_higher=False)
             if len(legs) != len(sides) + (1 if draft.kind == 'bull_call_spread' else 0):
@@ -271,22 +270,24 @@ def resolve_draft(dataset, draft, *, dataset_id):
             skipped.append({'expiry': expiry, 'reason': reason})
             continue
         t, stock, spot, legs, settle = chosen
-        lot = int(legs['call']['lot_size'])
+        lot = int(legs[sides[0]]['lot_size'])
         quantity = draft.lots * lot
         decision = _when(t).astimezone(IST).isoformat()
         entry = {'decision_at': decision, 'expiry': expiry, 'days_to_expiry': (expiry_day - _ist_date(t)).days,
                  'stock_contract_id': draft.underlying_id, 'spot_mid': str(spot), 'stock_ask': stock['ask'],
-                 'call_contract_id': legs['call']['contract_id'], 'call_strike': legs['call']['strike'],
-                 'call_bid': legs['call']['quote']['bid'], 'call_mid': str(_mid(legs['call']['quote'])),
                  'quantity': quantity, 'lot_size': lot, 'settlement_at': settle['timestamp']}
+        if 'call' in legs:
+            entry.update(call_contract_id=legs['call']['contract_id'], call_strike=legs['call']['strike'],
+                         call_bid=legs['call']['quote']['bid'], call_mid=str(_mid(legs['call']['quote'])))
         if 'put' in legs:
             entry.update(put_contract_id=legs['put']['contract_id'], put_strike=legs['put']['strike'],
-                         put_ask=legs['put']['quote']['ask'], put_mid=str(_mid(legs['put']['quote'])))
+                         put_ask=legs['put']['quote']['ask'], put_bid=legs['put']['quote']['bid'], put_mid=str(_mid(legs['put']['quote'])))
         if 'long_call' in legs:
             debit = _num(legs['long_call']['quote']['ask']) - _num(legs['call']['quote']['bid'])
             entry.update(long_call_contract_id=legs['long_call']['contract_id'], long_call_strike=legs['long_call']['strike'],
                          long_call_ask=legs['long_call']['quote']['ask'], net_debit=str(debit))
-        entry['premium_yield_percent'] = str(round(_num(entry['call_bid']) / spot * 100, 3)) if spot and 'long_call' not in legs else None
+        premium = entry.get('put_bid') if draft.kind == 'short_put' else entry.get('call_bid')
+        entry['premium_yield_percent'] = str(round(_num(premium) / spot * 100, 3)) if spot and premium and 'long_call' not in legs else None
         entries.append(entry)
         cursor, inclusive = settle['timestamp'], False
     if not entries:
@@ -294,7 +295,12 @@ def resolve_draft(dataset, draft, *, dataset_id):
         return {'request': None, 'entries': [], 'skipped': skipped, 'issues': issues, 'assumptions': assumptions}
     capital = draft.initial_capital_inr
     if capital is None:
-        if draft.kind == 'bull_call_spread':
+        if draft.kind == 'short_put':
+            # Cash-secured: set aside strike x quantity for the largest cycle.
+            need = max(_num(e['put_strike']) * e['quantity'] for e in entries)
+            capital = (need / 1000).to_integral_value(rounding=ROUND_CEILING) * 1000
+            assumptions.append(f'Initial capital ₹{capital} is the cash set aside to buy the shares at the strike if assigned (cash-secured). No stock is held otherwise.')
+        elif draft.kind == 'bull_call_spread':
             # A spread can lose its whole debit every cycle, so cover every cycle's debit: the worst case.
             need = sum(max(_num(e['net_debit']), Decimal(0)) * e['quantity'] for e in entries)
             capital = max(Decimal(1000), (need / 1000).to_integral_value(rounding=ROUND_CEILING) * 1000)
@@ -311,8 +317,9 @@ def resolve_draft(dataset, draft, *, dataset_id):
     end = max(window_end, max(e['settlement_at'] for e in entries))
     request = {
         'dataset_id': str(dataset_id), 'kind': draft.kind, 'mode': 'hypothetical',
-        'stock_policy': 'buy_each_cycle' if draft.kind == 'bull_call_spread' else 'top_up',
-        'entries': [{'decision_at': e['decision_at'], 'stock_contract_id': e['stock_contract_id'], 'call_contract_id': e['call_contract_id'],
+        'stock_policy': 'buy_each_cycle' if draft.kind in ('bull_call_spread', 'short_put') else 'top_up',
+        'entries': [{'decision_at': e['decision_at'], 'stock_contract_id': e['stock_contract_id'],
+                     **({'call_contract_id': e['call_contract_id']} if 'call_contract_id' in e else {}),
                      **({'put_contract_id': e['put_contract_id']} if 'put_contract_id' in e else {}),
                      **({'long_call_contract_id': e['long_call_contract_id']} if 'long_call_contract_id' in e else {}), 'quantity': e['quantity']} for e in entries],
         'start': min(window_start, _when(entries[0]['decision_at']).astimezone(timezone.utc).isoformat()),
@@ -336,6 +343,7 @@ def draft_summary(draft, resolved):
     """Deterministic chat text for a resolved draft (no model wording about numbers)."""
     d = StrategyDraft.model_validate(draft)
     shape = (f'{d.call_otm_percent}% OTM covered call' if d.kind == 'covered_call'
+             else f'cash-secured short put {d.put_otm_percent}% OTM' if d.kind == 'short_put'
              else f'bull call spread: buy {d.long_call_otm_percent}% OTM call, sell {d.call_otm_percent}% OTM call' if d.kind == 'bull_call_spread'
              else f'collar: call {d.call_otm_percent}% OTM, put {d.put_otm_percent}% OTM')
     entries, skipped = resolved['entries'], resolved['skipped']
@@ -373,6 +381,9 @@ def resolve_any(draft, *, owner, history, archive):
             raise LookupError('The NSE archive is not configured on this server.')
         from uuid import NAMESPACE_URL, uuid5
         from .nse_archive_history import ARCHIVE_LIMITATIONS
+        if draft.kind == 'collar' and not archive.has_puts():
+            return _with_hash({'request': None, 'entries': [], 'skipped': [], 'assumptions': [],
+                               'issues': [{'code': 'puts_not_loaded', 'detail': 'Put prices are not loaded into the NSE archive yet, so collars cannot be backtested on it.'}]}), None
         adjustments = archive.adjustment_days(draft.underlying_id)
         lot_day = archive.first_lot_day(draft.underlying_id)
         notes = []

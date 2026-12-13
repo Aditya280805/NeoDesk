@@ -160,7 +160,7 @@ def test_chat_draft_resolves_rules_from_the_model_and_never_starts_a_job(monkeyp
 
 @pytest.mark.parametrize('intent, expected', [
     (dict(kind='covered_call', underlying_id='OTHER'), 'Which underlying'),
-    (dict(kind='iron_condor', underlying_id='STK'), 'covered calls, collars and bull call spreads'),
+    (dict(kind='iron_condor', underlying_id='STK'), 'covered calls, collars, bull call spreads and short puts'),
     (dict(kind='covered_call', underlying_id='', clarification='Which stock should I use?'), 'Which stock should I use?'),
 ])
 def test_chat_draft_asks_instead_of_guessing(monkeypatch, intent, expected):
@@ -285,9 +285,18 @@ def archive_rows():
     return stocks, calls, {d('2026-01-29'): Decimal(104), d('2026-02-26'): Decimal(103)}
 
 
+def archive_puts():
+    """Put closes alongside archive_rows(): intrinsic value plus 1."""
+    stocks, calls, _ = archive_rows()
+    spot = dict(stocks)
+    return [(day, expiry, strike, Decimal(max(strike - spot[day], 0) + 1), lot) for day, expiry, strike, _close, lot in calls]
+
+
 class FakeArchive:
-    def __init__(self, adjustments=(), lot_day=None):
-        self.adjustments, self.lot_day = list(adjustments), lot_day
+    def __init__(self, adjustments=(), lot_day=None, puts=False):
+        self.adjustments, self.lot_day, self.puts = list(adjustments), lot_day, puts
+    def has_puts(self):
+        return self.puts
     def symbols(self):
         return ['STK']
     def adjustment_days(self, symbol):
@@ -300,7 +309,8 @@ class FakeArchive:
             return None
         stocks, calls, settle = archive_rows()
         keep = lambda day: (start is None or day >= start) and (end is None or day <= end)
-        return build_dataset(symbol, [s for s in stocks if keep(s[0])], [c for c in calls if keep(c[0])], settle)
+        puts = [p for p in archive_puts() if keep(p[0])] if self.puts else []
+        return build_dataset(symbol, [s for s in stocks if keep(s[0])], [c for c in calls if keep(c[0])], settle, puts=puts)
 
 
 def test_archive_dataset_runs_a_low_confidence_covered_call():
@@ -314,7 +324,7 @@ def test_archive_dataset_runs_a_low_confidence_covered_call():
     assert report['confidence'] == 'low' and [t['status'] for t in report['trades']] == ['filled', 'filled']
 
 
-def test_archive_defaults_start_after_a_split_and_rejects_collars():
+def test_archive_defaults_start_after_a_split():
     from app.terminal.strategy_drafts import resolve_any
     resolution, _ = resolve_any(dict(kind='covered_call', underlying_id='STK', source='nse_archive'), owner=7, history=None,
                                 archive=FakeArchive(adjustments=[date(2026, 2, 2)], lot_day=date(2026, 1, 1)))
@@ -324,8 +334,18 @@ def test_archive_defaults_start_after_a_split_and_rejects_collars():
     explicit, _ = resolve_any(dict(kind='covered_call', underlying_id='STK', source='nse_archive', start_date='2026-01-01'), owner=7,
                               history=None, archive=FakeArchive(adjustments=[date(2026, 2, 2)]))
     assert any(note.startswith('Warning: a split/bonus on 2026-02-02') for note in explicit['assumptions'])
-    with pytest.raises(ValidationError):
-        StrategyDraft(kind='collar', underlying_id='STK', source='nse_archive', put_otm_percent=Decimal('5'))
+
+
+def test_archive_collars_need_loaded_puts_and_then_run():
+    from app.terminal.strategy_drafts import resolve_any
+    draft = dict(kind='collar', underlying_id='STK', source='nse_archive', call_otm_percent='2', put_otm_percent='5')
+    missing, dataset = resolve_any(draft, owner=7, history=None, archive=FakeArchive())
+    assert dataset is None and [i['code'] for i in missing['issues']] == ['puts_not_loaded']
+    resolution, dataset = resolve_any(draft, owner=7, history=None, archive=FakeArchive(puts=True))
+    assert resolution['issues'] == []
+    assert [(e['call_strike'], e['put_strike']) for e in resolution['entries']] == [('102', '95'), ('105', '100')]
+    report = run_backtest(dataset, BacktestRequest.model_validate(resolution['request']))
+    assert [t['status'] for t in report['trades']] == ['filled', 'filled']
 
 
 def test_chat_falls_back_to_the_archive_when_nothing_is_imported(monkeypatch):
@@ -436,3 +456,20 @@ def test_saved_archive_run_snapshots_are_not_offered_as_draft_datasets():
                                                                  {'id': 'real', 'status': 'validated'}],
                               load=lambda owner, id: snapshot if id == 'snap' else make_dataset())
     assert [c['dataset_id'] for c in draft_catalogue(history, 7)] == ['real']
+
+
+def test_archive_short_put_is_cash_secured_and_settles_by_hand():
+    from app.terminal.strategy_drafts import resolve_any
+    draft = dict(kind='short_put', underlying_id='STK', source='nse_archive', put_otm_percent='2')
+    resolution, dataset = resolve_any(draft, owner=7, history=None, archive=FakeArchive(puts=True))
+    assert resolution['issues'] == []
+    assert all('call_contract_id' not in e for e in resolution['entries'])
+    strikes = [e['put_strike'] for e in resolution['entries']]
+    assert strikes == ['100', '102']
+    # Cash-secured: the largest strike x quantity (102 x 10), rounded up to the next ₹1,000.
+    assert resolution['request']['initial_capital'] == '2000'
+    report = run_backtest(dataset, BacktestRequest.model_validate(resolution['request']))
+    assert [t['status'] for t in report['trades']] == ['filled', 'filled']
+    # Puts sell at intrinsic + 1 = 1 (out of the money at the fill); both expire worthless (settle 104 > 100, 103 > 102).
+    assert [a['status'] for a in report['attribution']] == ['expired_worthless', 'expired_worthless']
+    assert [Decimal(a['realised_profit']) for a in report['attribution']] == [Decimal(10), Decimal(10)]
