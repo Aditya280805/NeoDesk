@@ -660,3 +660,36 @@ driftless lognormal (model estimates, not forecasts). 23 template shapes (the li
 priced from a chain snapshot; a leg with no traded price stops the build instead of being priced at zero. Without a
 spot, the put-call parity forward at the ATM strike is used and labelled. Routes: `GET /api/options-platform/payoff/templates`,
 `POST .../payoff/template`, `POST .../payoff`. UI: Strategy Lab → Payoff.
+
+## Unified AI chat and saved chats
+
+The AI chat page is one conversation for options, portfolio, risk, rankings and backtest drafts, with a
+history panel of saved chats.
+
+- **Readable answers.** Every specialist shares `ANSWER_STYLE` in `agent_scope.py`: a direct answer first,
+  short bullets or a small table only when useful, numbers copied digit for digit, ₹ only for money, no
+  IDs, provider names, timestamps or field names in the text. `answer_text.tidy_answer` then removes any
+  evidence/snapshot IDs, source and cache lines, "based on the provided snapshot" preambles and
+  source-naming sentences, and turns ISO times into IST. Evidence IDs stay in the structured fields.
+- **Saved chats.** `chat_sessions.py` stores each answered turn in `chat_sessions` / `chat_session_turns`
+  (per user). `POST /unified-chat` accepts an optional `session_id` and returns the session the answer was
+  filed in, plus each specialist's thread so a reopened chat continues in the right place.
+  Routes: `GET /chat-sessions`, `GET /chat-sessions/{id}`, `POST /chat-sessions/{id}/rename`,
+  `DELETE /chat-sessions/{id}`. Another user's session id is never written to; it starts a new chat.
+- **Page.** `pages/options-chat.tsx` with `components/chat/` (`AnswerBody`, `ChatHistory`, `MarketChip`).
+  The market for options questions is a chip in the composer; the data behind each answer folds under it.
+  The separate evidence column and the per-minute refresh were removed: asking again fetches fresh data.
+
+## Stock puts in the NSE archive: short puts and collars
+
+- `python -m app.terminal.nse_fo_download <folder> --start 2024-01-01` fetches NSE's daily F&O bhavcopy ZIPs
+  (UDiFF format; NSE serves these from January 2024 only). One file at a time with a pause, skips files it has,
+  remembers days NSE did not publish, and backs off then stops if throttled.
+- `python -m app.terminal.nse_archive_puts <zips...>` (needs `NSE_ARCHIVE_WRITE_DSN`) loads stock-put closes into
+  `nse_daily_history.puts`. Contracts that clash after an early expiry (IDFC merger, Oct 2024) are dropped and counted.
+- Backtest kind `short_put` (`ShortPutEngine`): sell one put at the bid, set aside strike x quantity as cash
+  (cash-secured), settle max(strike - expiry close, 0) at expiry. Chat drafts accept "short put"; capital defaults
+  to the largest cycle's strike x quantity.
+- Collars now run on the archive when the puts table exists; otherwise the draft reports `puts_not_loaded`.
+- Real RELIANCE runs, Nov 2024 to Nov 2026, 25 cycles, daily closes, no costs: short put 3% OTM -5.16%
+  (10 of 25 assigned); collar call 3% / put 5% +3.89%; covered call 3% +4.52%.

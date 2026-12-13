@@ -112,7 +112,8 @@ def page(run, offset, limit, underlying, expiry, sort_by, include_flagged, *,
     def order(row):
         value = row["metrics"].get(sort_by)
         direction = 1 if sort_by == "prob_called" else -1
-        return row["blocked"], value is None, direction * Decimal(value or "0"), row["metrics"]["call_contract_id"], row["metrics"].get("put_contract_id", "")
+        # Clean rows first, then soft-flagged (shown with warnings), then blocked.
+        return row["blocked"], bool(row["flags"]), value is None, direction * Decimal(value or "0"), row["metrics"]["call_contract_id"], row["metrics"].get("put_contract_id", "")
 
     rows.sort(key=order)
     return dict(run, total=len(rows), filter_exclusions=dict(excluded), opportunities=[

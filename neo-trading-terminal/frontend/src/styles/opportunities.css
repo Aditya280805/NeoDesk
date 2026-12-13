@@ -65,3 +65,6 @@ body:has(.finder-drawer[open]) { overflow: hidden; }
   .market-page-heading:has(.mode-link) { flex-wrap: wrap; gap: 8px; }
   .mode-link { order: 3; }
 }
+.finder-drawer .finder-raw { margin-block: 16px; }
+.finder-drawer .finder-raw summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.finder-drawer .finder-key-figures dd:not(.fine-print) { font-weight: 600; }

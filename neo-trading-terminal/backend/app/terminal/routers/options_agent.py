@@ -5,6 +5,9 @@ from app.terminal.agent_scope import PortfolioChatRequest, PortfolioSnapshotRequ
 
 from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from app.terminal.answer_text import tidy_result
 
 from app.terminal.options_agent import ChatRequest, OptionsContext
 from app.terminal.unified_chat import UnifiedChatRequest, dispatch_unified
@@ -33,9 +36,23 @@ async def covered_call_rankings(request: Request, body: RankingQuestion):
     return await request.app.state.options_agent.covered_call_rankings(owner, body)
 
 
+def _finish(request, owner, body, result):
+    """Clean the answer for reading, then file it in the user's saved chat."""
+    result = tidy_result(result)
+    if isinstance(result, dict):
+        sessions = getattr(request.app.state, 'chat_sessions', None)
+        if sessions is not None:
+            context = body.context.model_dump(mode='json') if body.context.underlying else None
+            session = sessions.record(owner, body.session_id, body.message, context, result)
+            if session:
+                result = {**result, 'session_id': session}
+    return result
+
+
 @options_agent_router.post('/unified-chat')
 async def unified_chat(request: Request, body: UnifiedChatRequest):
-    return await dispatch_unified(request.app.state.options_agent, get_user_id(request), body)
+    owner = get_user_id(request)
+    return _finish(request, owner, body, await dispatch_unified(request.app.state.options_agent, owner, body))
 
 
 @options_agent_router.post('/unified-chat/stream')
@@ -49,7 +66,7 @@ async def unified_chat_stream(request: Request, body: UnifiedChatRequest):
                 done, _ = await asyncio.wait({task}, timeout=5)
                 if not done:
                     yield {'event': 'stage', 'data': {'stage': 'processing'}}
-            yield {'event': 'completed', 'data': task.result()}
+            yield {'event': 'completed', 'data': _finish(request, owner, body, task.result())}
         except HTTPException as error:
             yield {'event': 'error', 'data': {'status_code': error.status_code, 'detail': error.detail}}
         except Exception:
@@ -59,6 +76,37 @@ async def unified_chat_stream(request: Request, body: UnifiedChatRequest):
                 task.cancel()
             await asyncio.gather(task, return_exceptions=True)
     return _sse_response(events())
+
+
+class SessionRename(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+@options_agent_router.get('/chat-sessions')
+def chat_sessions(request: Request):
+    return {'sessions': request.app.state.chat_sessions.list(get_user_id(request))}
+
+
+@options_agent_router.get('/chat-sessions/{session_id}')
+def chat_session(request: Request, session_id: UUID):
+    found = request.app.state.chat_sessions.get(get_user_id(request), session_id)
+    if found is None:
+        raise HTTPException(404, 'Chat not found.')
+    return found
+
+
+@options_agent_router.post('/chat-sessions/{session_id}/rename')
+def rename_chat_session(request: Request, session_id: UUID, body: SessionRename):
+    if not request.app.state.chat_sessions.rename(get_user_id(request), session_id, body.title):
+        raise HTTPException(404, 'Chat not found.')
+    return {'ok': True}
+
+
+@options_agent_router.delete('/chat-sessions/{session_id}')
+def delete_chat_session(request: Request, session_id: UUID):
+    if not request.app.state.chat_sessions.delete(get_user_id(request), session_id):
+        raise HTTPException(404, 'Chat not found.')
+    return {'ok': True}
 
 
 @options_agent_router.get('/status')

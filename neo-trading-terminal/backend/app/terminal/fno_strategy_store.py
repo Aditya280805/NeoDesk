@@ -146,7 +146,7 @@ def _read_run(db, run_id, strategy_key=None, *, offset=0, limit=None, include_fl
         SELECT r.*, coalesce((SELECT jsonb_object_agg(reason, n) FROM (
             SELECT reason, count(*) AS n FROM evaluated WHERE reason IS NOT NULL GROUP BY reason
         ) counts), '{}'::jsonb) AS filter_exclusions, (SELECT count(*) FROM filtered) AS total, coalesce((
-            SELECT jsonb_agg(to_jsonb(op) ORDER BY op.blocked,
+            SELECT jsonb_agg(to_jsonb(op) ORDER BY op.blocked, cardinality(op.flags) > 0,
                              CASE WHEN r.strategy_key='covered_call'
                                   THEN %(direction)s * (op.metrics->>%(sort_by)s)::numeric END DESC NULLS LAST,
                              op.metrics->>'call_contract_id', op.id)
@@ -159,7 +159,7 @@ def _read_run(db, run_id, strategy_key=None, *, offset=0, limit=None, include_fl
                        ) ORDER BY l.leg_index) FILTER (WHERE l.opportunity_id IS NOT NULL), '[]') AS legs
                 FROM filtered o
                 LEFT JOIN fno.strategy_opportunity_legs l ON l.opportunity_id=o.id
-                GROUP BY o.id, o.underlying, o.expiry, o.metrics, o.flags, o.blocked ORDER BY o.blocked,
+                GROUP BY o.id, o.underlying, o.expiry, o.metrics, o.flags, o.blocked ORDER BY o.blocked, cardinality(o.flags) > 0,
                     CASE WHEN r.strategy_key='covered_call'
                          THEN %(direction)s * (o.metrics->>%(sort_by)s)::numeric END DESC NULLS LAST,
                     o.metrics->>'call_contract_id', o.id

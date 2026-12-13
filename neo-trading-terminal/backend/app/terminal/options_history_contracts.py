@@ -62,7 +62,8 @@ class HistoricalCosts(FrozenContract):
 class HistoricalEntry(FrozenContract):
     decision_at:AwareDatetime
     stock_contract_id:Identifier
-    call_contract_id:Identifier
+    # The sold call. A short put has none.
+    call_contract_id:Identifier|None=None
     put_contract_id:Identifier|None=None
     # Bull call spread: the bought (lower-strike) call; call_contract_id is the sold (higher-strike) call.
     long_call_contract_id:Identifier|None=None
@@ -75,7 +76,7 @@ class InitialInventory(FrozenContract):
 
 class BacktestRequest(FrozenContract):
     dataset_id:UUID
-    kind:Literal['covered_call','collar','bull_call_spread']
+    kind:Literal['covered_call','collar','bull_call_spread','short_put']
     mode:Literal['hypothetical','owned']
     entries:Annotated[tuple[HistoricalEntry,...],Field(min_length=1,max_length=100)]
     start:AwareDatetime
@@ -94,11 +95,11 @@ class BacktestRequest(FrozenContract):
         if self.mode=='hypothetical' and self.initial_inventory:raise ValueError('Hypothetical has no initial inventory')
         if self.mode=='owned' and not self.initial_inventory:raise ValueError('Owned requires explicit initial inventory')
         if self.stock_policy=='top_up' and self.mode!='hypothetical':raise ValueError('Top-up applies to hypothetical stock purchases')
-        if self.kind=='bull_call_spread' and (self.mode!='hypothetical' or self.stock_policy!='buy_each_cycle'):raise ValueError('A spread holds no stock')
+        if self.kind in ('bull_call_spread','short_put') and (self.mode!='hypothetical' or self.stock_policy!='buy_each_cycle'):raise ValueError('This strategy holds no stock')
         if len({x.contract_id for x in self.initial_inventory})!=len(self.initial_inventory):raise ValueError('Duplicate inventory')
         if list(self.entries)!=sorted(self.entries,key=lambda x:x.decision_at) or len({x.decision_at for x in self.entries})!=len(self.entries):raise ValueError('Ordered distinct decisions required')
         for e in self.entries:
-            ids=[e.stock_contract_id,e.call_contract_id]+([e.put_contract_id] if e.put_contract_id else [])+([e.long_call_contract_id] if e.long_call_contract_id else [])
-            if (self.kind=='collar')!=(e.put_contract_id is not None) or (self.kind=='bull_call_spread')!=(e.long_call_contract_id is not None) or len(set(ids))!=len(ids) or not self.start<=e.decision_at<self.end:raise ValueError('Invalid explicit selection')
+            ids=[e.stock_contract_id]+[x for x in (e.call_contract_id,e.put_contract_id,e.long_call_contract_id) if x]
+            if (self.kind=='short_put')!=(e.call_contract_id is None) or (self.kind in ('collar','short_put'))!=(e.put_contract_id is not None) or (self.kind=='bull_call_spread')!=(e.long_call_contract_id is not None) or len(set(ids))!=len(ids) or not self.start<=e.decision_at<self.end:raise ValueError('Invalid explicit selection')
         if any(not self.start<=t<=self.end for t in self.valuation_times):raise ValueError('Valuation outside range')
         return self

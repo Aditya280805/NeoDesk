@@ -20,7 +20,7 @@ from .strategy_drafts import StrategyDraft, draft_catalogue, draft_summary, reso
 
 class DraftIntent(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    kind: str = Field(description='covered_call, collar or bull_call_spread')
+    kind: str = Field(description='covered_call, collar, bull_call_spread or short_put')
     underlying_id: str = Field(description='Exactly one of the offered underlying_id values, or "" if unclear')
     call_otm_percent: float | None = None
     put_otm_percent: float | None = None
@@ -46,7 +46,7 @@ def build_strategy_drafter(config):
     return Agent(
         id='strategy_drafter', name='NeoDesk strategy drafter', model=model, tools=[], output_schema=DraftIntent, telemetry=False,
         instructions=[
-            'Extract backtest rules for a covered call, collar or bull call spread from the question. Supported kinds: covered_call, collar, bull_call_spread.',
+            'Extract backtest rules for a covered call, collar, bull call spread or cash-secured short put from the question. Supported kinds: covered_call, collar, bull_call_spread, short_put. For a short put, put the put OTM percent in put_otm_percent.',
             'For a bull call spread, long_call_otm_percent is the bought (lower-strike) call and call_otm_percent the sold (higher-strike) call; ATM means 0.',
             'underlying_id must be copied exactly from available_underlyings; use "" when the question names none of them.',
             'Percentages are numbers such as 2 for 2% out of the money. Use null for anything the user did not say: never fill in typical costs, capital or lot counts.',
@@ -149,7 +149,7 @@ def intent_to_draft(intent, dataset_id, message=None):
         capital = _parse_capital(message)
         if capital and 'initial_capital_inr' not in values:
             values['initial_capital_inr'] = capital
-    if values['kind'] == 'collar' and 'put_otm_percent' not in values:
+    if values['kind'] in ('collar', 'short_put') and 'put_otm_percent' not in values:
         values['put_otm_percent'] = Decimal('5')
     if values['kind'] in ('covered_call', 'bull_call_spread'):
         values.pop('put_otm_percent', None)
@@ -198,11 +198,11 @@ async def draft_from_message(config, history, owner, message, *, today=None, arc
     except TimeoutError:
         raise HTTPException(504, 'Drafting the strategy timed out. Please retry.') from None
     except (ValidationError, ValueError):
-        return _clarify('I couldn\'t turn that into a covered call, collar or bull call spread draft. Try: "Backtest 2% OTM covered calls on <underlying> over the last 3 years".', catalogue)
+        return _clarify('I couldn\'t turn that into a covered call, collar, bull call spread or short put draft. Try: "Backtest 2% OTM covered calls on <underlying> over the last 3 years".', catalogue)
     if intent.clarification and not intent.underlying_id:
         return _clarify(intent.clarification[:500], catalogue)
-    if intent.kind not in ('covered_call', 'collar', 'bull_call_spread'):
-        return _clarify('Strategy drafts currently support covered calls, collars and bull call spreads. Other structures need new backtest engines first.', catalogue)
+    if intent.kind not in ('covered_call', 'collar', 'bull_call_spread', 'short_put'):
+        return _clarify('Strategy drafts currently support covered calls, collars, bull call spreads and short puts. Other structures need new backtest engines first.', catalogue)
     symbol = intent.underlying_id.strip().upper() if intent.underlying_id.strip().upper() in offered else intent.underlying_id
     if symbol not in offered:
         listed = ', '.join(f'`{u}`' for u in offered[:20])

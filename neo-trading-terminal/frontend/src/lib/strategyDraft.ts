@@ -1,8 +1,8 @@
 // Strategy drafts from chat: the server resolves rules into an explicit schedule and dry-runs it.
 // Nothing starts until the user presses Run backtest, which posts the reviewed request unchanged.
 
-export type DraftKind = 'covered_call' | 'collar' | 'bull_call_spread'
-export const STRATEGY_NAME: Record<DraftKind, string> = { covered_call: 'Covered call', collar: 'Collar', bull_call_spread: 'Bull call spread' }
+export type DraftKind = 'covered_call' | 'collar' | 'bull_call_spread' | 'short_put'
+export const STRATEGY_NAME: Record<DraftKind, string> = { covered_call: 'Covered call', collar: 'Collar', bull_call_spread: 'Bull call spread', short_put: 'Short put' }
 export type StrategyDraft = {
   version: 'strategy-draft.1'; kind: DraftKind; underlying_id: string; source: 'import' | 'nse_archive'; dataset_id: string | null
   call_otm_percent: string; put_otm_percent: string | null; long_call_otm_percent?: string | null; min_days_to_expiry: number
@@ -11,8 +11,8 @@ export type StrategyDraft = {
   quote_max_age_seconds: number | null; fill_policy: 'depth_required' | 'assume_unlimited_depth'
 }
 export type DraftEntry = {
-  decision_at: string; expiry: string; days_to_expiry: number; spot_mid: string; call_contract_id: string; call_strike: string
-  call_bid: string; quantity: number; put_contract_id?: string; put_strike?: string; premium_yield_percent: string | null
+  decision_at: string; expiry: string; days_to_expiry: number; spot_mid: string; call_contract_id?: string; call_strike?: string
+  call_bid?: string; put_bid?: string; quantity: number; put_contract_id?: string; put_strike?: string; premium_yield_percent: string | null
   long_call_contract_id?: string; long_call_strike?: string; long_call_ask?: string; net_debit?: string
 }
 export type DraftIssue = { code: string; detail: string }
@@ -64,7 +64,7 @@ export function applyFields(d: StrategyDraft, f: DraftFields): StrategyDraft {
   const costsChanged = costs.some(k => f[k].trim() !== d[k])
   return {
     ...d,
-    call_otm_percent: f.call_otm_percent.trim(), put_otm_percent: d.kind === 'collar' ? optional(f.put_otm_percent) : null,
+    call_otm_percent: f.call_otm_percent.trim(), put_otm_percent: d.kind === 'collar' || d.kind === 'short_put' ? optional(f.put_otm_percent) : null,
     long_call_otm_percent: d.kind === 'bull_call_spread' ? optional(f.long_call_otm_percent) : null,
     min_days_to_expiry: Number(f.min_days_to_expiry), lots: Number(f.lots), start_date: optional(f.start_date), end_date: optional(f.end_date),
     initial_capital_inr: optional(f.initial_capital_inr),

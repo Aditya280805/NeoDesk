@@ -1,9 +1,7 @@
-import Link from 'next/link'
 import { agentStream } from '@/lib/agentStream'
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { MessageCircle, RefreshCw, Send, ShieldCheck } from 'lucide-react'
+import { MessageCircle, Send, ShieldCheck } from 'lucide-react'
 import { ApiError, api, failure, money } from '@/lib/api'
-import { watchVisibleSnapshots } from '@/lib/optionsMonitoring'
 import PortfolioEvidence from '@/components/PortfolioEvidence'
 import type { PortfolioSnapshot } from '@/lib/portfolioEvidence'
 import { PortfolioRiskEnvelope, RiskReport, canPublish } from '@/lib/portfolioRisk'
@@ -13,156 +11,10 @@ import { AnalyticsEvidence, HistoricalInputs, type AnalyticsResult } from '@/com
 import { hasAskParams, parseAskParams, scopeLabel, type PinnedScope } from '@/lib/askAi'
 import StrategyDraftCard from '@/components/StrategyDraftCard'
 import { isDraftReply, type DraftResolution, type StrategyDraft } from '@/lib/strategyDraft'
-
-function renderInline(text: string): React.ReactNode[] {
-  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|'[^']+'|\b(?:zero active policy breaches|no active policy breaches|0 active policy breaches)\b|\b(?:cannot_assess|cannot assess)\b|\b(?:breached|breach|active breaches)\b|\b(?:passed|pass)\b|\b(?:limit_not_configured|limit not configured)\b|\b(?:put\/call ratio|pcr|call oi|put oi|open interest)\b|\b(?:holdings value|invested value|unrealized p&l|realized p&l|available margin|available cash)\b)/gi
-
-  const parts = text.split(tokenRegex)
-  return parts.map((part, index) => {
-    if (!part) return null
-
-    if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
-      const inner = part.slice(2, -2)
-      return (
-        <strong key={index} className="chat-bold">
-          {renderInline(inner)}
-        </strong>
-      )
-    }
-
-    if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
-      return (
-        <code key={index} className="chat-inline-code">
-          {part.slice(1, -1)}
-        </code>
-      )
-    }
-
-    if (part.startsWith("'") && part.endsWith("'") && part.length >= 2) {
-      const inner = part.slice(1, -1)
-      if (inner.includes('_') || inner === 'cannot_assess' || inner === 'limit_not_configured' || inner === 'breached') {
-        return (
-          <code key={index} className="chat-inline-code">
-            {inner}
-          </code>
-        )
-      }
-      return <span key={index} className="chat-quoted">&lsquo;{inner}&rsquo;</span>
-    }
-
-    const lower = part.toLowerCase()
-    if (lower.includes('zero active policy breaches') || lower.includes('no active policy breaches') || lower.includes('0 active policy breaches') || lower === 'passed' || lower === 'pass') {
-      return (
-        <span key={index} className="chat-status-pass">
-          {part}
-        </span>
-      )
-    }
-    if (lower.includes('cannot_assess') || lower.includes('cannot assess') || lower.includes('limit_not_configured') || lower.includes('limit not configured')) {
-      return (
-        <span key={index} className="chat-status-unconfigured">
-          {part}
-        </span>
-      )
-    }
-    if (lower.includes('breach') || lower.includes('breached') || lower.includes('active breaches')) {
-      return (
-        <span key={index} className="chat-status-breach">
-          {part}
-        </span>
-      )
-    }
-    if (
-      lower.includes('put/call ratio') ||
-      lower === 'pcr' ||
-      lower === 'call oi' ||
-      lower === 'put oi' ||
-      lower === 'open interest' ||
-      lower.includes('holdings value') ||
-      lower.includes('invested value') ||
-      lower.includes('p&l') ||
-      lower.includes('available margin') ||
-      lower.includes('available cash')
-    ) {
-      return (
-        <span key={index} className="chat-metric-tag">
-          {part}
-        </span>
-      )
-    }
-
-    return part
-  })
-}
-
-function FormattedAnswer({ content }: { content: string }) {
-  if (!content) return null
-
-  const raw = content.trim()
-  const lines = raw.split('\n')
-  const blocks: React.ReactNode[] = []
-  let currentList: string[] = []
-  let listKey = 0
-
-  const flushList = () => {
-    if (currentList.length > 0) {
-      blocks.push(
-        <ul key={`ul-${listKey++}`} className="chat-bullet-list">
-          {currentList.map((item, i) => (
-            <li key={i} className="chat-bullet-item">
-              {renderInline(item)}
-            </li>
-          ))}
-        </ul>
-      )
-      currentList = []
-    }
-  }
-
-  for (let i = 0; i < lines.length; i++) {
-    const rawLine = lines[i]
-    const trimmed = rawLine.trim()
-
-    if (!trimmed) {
-      flushList()
-      continue
-    }
-
-    if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-      currentList.push(trimmed.slice(2).trim())
-      continue
-    }
-
-    flushList()
-
-    if (trimmed.startsWith('### ')) {
-      blocks.push(
-        <h4 key={`h4-${i}`} className="chat-subheading">
-          {renderInline(trimmed.slice(4).trim())}
-        </h4>
-      )
-      continue
-    }
-    if (trimmed.startsWith('## ')) {
-      blocks.push(
-        <h3 key={`h3-${i}`} className="chat-heading">
-          {renderInline(trimmed.slice(3).trim())}
-        </h3>
-      )
-      continue
-    }
-
-    blocks.push(
-      <p key={`p-${i}`} className="chat-paragraph">
-        {renderInline(trimmed)}
-      </p>
-    )
-  }
-
-  flushList()
-
-  return <div className="chat-formatted-body">{blocks}</div>
-}
+import AnswerBody from '@/components/chat/AnswerBody'
+import ChatHistory from '@/components/chat/ChatHistory'
+import MarketChip from '@/components/chat/MarketChip'
+import { isSavedSession, lastSpecialist, topicLabel, type ChatSessionSummary, type SavedTurn } from '@/lib/chatSessions'
 
 type ConcreteScope = 'chain' | 'portfolio' | 'risk'
 type Context = { underlying: string; exchange: string; expiry: string | null }
@@ -204,7 +56,7 @@ type Reply =
 type SpecialTurn = { scope: 'ranking' | 'report' | 'analytics' | 'strategy_draft'; agent_id: string; answer: string; analytics?: AnalyticsResult; historicalInput?: unknown; context?: Context; actionId?: string; citations?: string[]; draft?: StrategyDraft | null; resolution?: DraftResolution | null }
 type Turn = (Reply | SpecialTurn) & { question: string }
 const initialContext: Context = { underlying: 'NIFTY', exchange: 'nse_fo', expiry: null }
-const suggestions = ['Summarize my portfolio.', 'Rank covered calls by annualized yield.', 'Check my portfolio risk limits.']
+const suggestions = ['Summarize my portfolio.', 'What is the NIFTY put/call ratio today?', 'Is anything in my portfolio breaching a risk limit?', 'Backtest 2% OTM covered calls on RELIANCE.']
 
 const count = (value: number | null) => value == null ? 'Unavailable' : value.toLocaleString('en-IN', { maximumFractionDigits: 2 })
 const timestamp = (value: string) => new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true })
@@ -423,6 +275,71 @@ function validateReply(
     created_at: createdAt,
   }
 }
+function restoreTurn(saved: SavedTurn): Turn {
+  const raw = saved.reply
+  const question = saved.question
+  if (isDraftReply(raw)) {
+    return { scope: 'strategy_draft', agent_id: typeof raw.agent_id === 'string' ? raw.agent_id : 'strategy_draft', answer: raw.answer, question, draft: raw.draft, resolution: raw.resolution }
+  }
+  if (raw.scope === 'analytics' && Array.isArray(raw.stages) && typeof raw.answer === 'string') {
+    return { scope: 'analytics', agent_id: 'analytics', answer: raw.answer, question, analytics: raw as unknown as AnalyticsResult }
+  }
+  if (raw.scope === 'chain' || raw.scope === 'portfolio' || raw.scope === 'risk' || raw.scope === 'clarify') {
+    try {
+      return { ...validateReply(raw, null, typeof raw.conversation_id === 'string' ? raw.conversation_id : null), question }
+    } catch {
+      // Saved evidence no longer matches today's checks: keep the words, drop the evidence.
+    }
+  }
+  return { scope: raw.scope === 'ranking' ? 'ranking' : 'report', agent_id: typeof raw.agent_id === 'string' ? raw.agent_id : '', answer: typeof raw.answer === 'string' ? raw.answer : '', question }
+}
+
+function ChainEvidence({ snapshot }: { snapshot: Snapshot }) {
+  const historical = snapshot.source === 'nse_eod'
+  const strikes = Array.from(new Set(snapshot.rows.map(r => r.strike))).sort((a, b) => a - b)
+  return <>
+    <div className="options-chain-kpi-bar">
+      <div className="chain-kpi-item"><span className="kpi-label">Put/call ratio</span><span className="kpi-value">{snapshot.summary?.put_call_ratio != null ? snapshot.summary.put_call_ratio.toFixed(2) : 'Unavailable'}</span></div>
+      <div className="chain-kpi-item"><span className="kpi-label">Call open interest</span><span className="kpi-value">{count(snapshot.summary?.call_open_interest)}</span></div>
+      <div className="chain-kpi-item"><span className="kpi-label">Put open interest</span><span className="kpi-value">{count(snapshot.summary?.put_open_interest)}</span></div>
+      <div className="chain-kpi-item"><span className="kpi-label">Contracts</span><span className="kpi-value">{snapshot.rows.length}</span></div>
+    </div>
+    <div className="table-scroll options-snapshot-table">
+      <table>
+        <thead>
+          <tr><th>Call OI</th><th>Call volume</th><th>{historical ? 'Call close' : 'Call price'}</th><th>Strike</th><th>{historical ? 'Put close' : 'Put price'}</th><th>Put volume</th><th>Put OI</th></tr>
+        </thead>
+        <tbody>
+          {strikes.map(strike => {
+            const call = snapshot.rows.find(r => r.strike === strike && r.side === 'CALL')
+            const put = snapshot.rows.find(r => r.strike === strike && r.side === 'PUT')
+            return (
+              <tr key={strike}>
+                <td>{count(call?.open_interest ?? null)}</td>
+                <td>{count(call?.volume ?? null)}</td>
+                <td>{money(historical ? call?.close_price : call?.ltp)}</td>
+                <td>{count(strike)}</td>
+                <td>{money(historical ? put?.close_price : put?.ltp)}</td>
+                <td>{count(put?.volume ?? null)}</td>
+                <td>{count(put?.open_interest ?? null)}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+    {snapshot.limitations.length > 0 && (
+      <ul className="options-limitations-list">{snapshot.limitations.map(text => <li key={text}>{text}</li>)}</ul>
+    )}
+  </>
+}
+
+function chainSummary(snapshot: Snapshot) {
+  const when = snapshot.source === 'nse_eod' && snapshot.session_date
+    ? `closing prices from ${snapshot.session_date}`
+    : `as of ${timestamp(snapshot.retrieved_at)}`
+  return `${snapshot.underlying} options · expiry ${snapshot.expiry} · ${when}`
+}
 
 export default function OptionsChat() {
   const [policyRevision, setPolicyRevision] = useState<number | undefined>(undefined)
@@ -434,32 +351,34 @@ export default function OptionsChat() {
   const [pinnedScope, setPinnedScope] = useState<PinnedScope | null>(null)
   const questionInput = useRef<HTMLTextAreaElement>(null)
   const [resolvedScope, setResolvedScope] = useState<ConcreteScope | null>(null)
-  const [portfolioEvidence, setPortfolioEvidence] = useState<PortfolioSnapshot | null>(null)
-  const [riskSnapshot, setRiskSnapshot] = useState<RiskSnapshot | null>(null)
   const [context, setContext] = useState<Context>(initialContext)
   const [status, setStatus] = useState<AgentStatus | null>(null)
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [turns, setTurns] = useState<Turn[]>([])
   const [conversationId, setConversationId] = useState<string | null>(null)
+  const [sessionId, setSessionId] = useState<string | null>(null)
+  const [sessions, setSessions] = useState<ChatSessionSummary[] | null>(null)
+  const [historyError, setHistoryError] = useState('')
   const [question, setQuestion] = useState('')
   const [busy, setBusy] = useState(false)
-  const [loadingSnapshot, setLoadingSnapshot] = useState(false)
-  const [monitoring, setMonitoring] = useState(false)
-  const [visible, setVisible] = useState(true)
   const [error, setError] = useState('')
   const [scopeChangeConflict, setScopeChangeConflict] = useState(false)
-  const [snapshotError, setSnapshotError] = useState('')
-  const [now, setNow] = useState(0)
 
   const activeChatVersion = useRef<number | null>(null)
-  const activeSnapshotVersion = useRef<number | null>(null)
   const chatAbort = useRef<AbortController | null>(null)
   const [chatStage, setChatStage] = useState('')
   const mounted = useRef(true)
   const revision = useRef(0)
   const bottom = useRef<HTMLDivElement>(null)
 
-  const effectiveScope: ConcreteScope | null = resolvedScope
+  const loadSessions = useCallback(() => {
+    api<{ sessions?: ChatSessionSummary[] }>('/options-agent/chat-sessions')
+      .then(result => {
+        if (!mounted.current) return
+        setSessions(Array.isArray(result?.sessions) ? result.sessions : [])
+        setHistoryError('')
+      })
+      .catch(e => { if (mounted.current) setHistoryError(failure(e)) })
+  }, [])
 
   useEffect(() => {
     mounted.current = true
@@ -484,21 +403,15 @@ export default function OptionsChat() {
         if (linked.report) setReport(linked.report)
       })
       .catch(e => { if (mounted.current) setError(failure(e)) })
+    loadSessions()
 
     const expired = () => {
       chatAbort.current?.abort()
       revision.current += 1
       activeChatVersion.current = null
-      activeSnapshotVersion.current = null
       setBusy(false)
-      setLoadingSnapshot(false)
       setPolicyRevision(undefined)
-      setMonitoring(false)
       setResolvedScope(null)
-      setPortfolioEvidence(null)
-      setRiskSnapshot(null)
-      setSnapshot(null)
-      setSnapshotError('')
       setTurns([])
       threads.current = {}
       setInputKey(key => key + 1)
@@ -507,82 +420,22 @@ export default function OptionsChat() {
       setPreviousTopic(null)
       setPinnedScope(null)
       setConversationId(null)
+      setSessionId(null)
+      setSessions(null)
       setQuestion('')
       setScopeChangeConflict(false)
       setError('')
     }
     window.addEventListener('neodesk:session-expired', expired)
-    const timer = setInterval(() => setNow(Date.now()), 10000)
 
     return () => {
       chatAbort.current?.abort()
       mounted.current = false
       revision.current += 1
       activeChatVersion.current = null
-      activeSnapshotVersion.current = null
-      clearInterval(timer)
       window.removeEventListener('neodesk:session-expired', expired)
     }
-  }, [])
-
-  const refresh = useCallback(async () => {
-    const targetScope = resolvedScope
-    if (!targetScope) return
-    if (activeChatVersion.current !== null || activeSnapshotVersion.current !== null) return
-
-    const version = revision.current
-    activeSnapshotVersion.current = version
-    setLoadingSnapshot(true)
-
-    try {
-      if (targetScope === 'portfolio') {
-        const result = await api<PortfolioRiskEnvelope & { risk_inputs?: unknown }>('/options-agent/portfolio/snapshot', 'POST', {})
-        if (canPublish(version, revision.current, mounted.current)) {
-          if (!isRecord(result) || typeof result.evidence_id !== 'string' || !isRecord(result.summary) || !hasPortfolioSectionsShape(result.sections) || !isStringArray(result.limitations)) {
-            throw new Error('Portfolio snapshot evidence is incomplete.')
-          }
-          setPortfolioEvidence(sanitizePortfolioSnapshot(result))
-          setSnapshotError('')
-          setNow(Date.now())
-        }
-      } else if (targetScope === 'risk') {
-        const result = await api<PortfolioRiskEnvelope>('/options-agent/portfolio/snapshot', 'POST', {})
-        if (canPublish(version, revision.current, mounted.current)) {
-          if (!isRecord(result) || typeof result.evidence_id !== 'string' || !hasRiskReportShape(result.risk_report)) {
-            throw new Error('Portfolio risk snapshot is missing risk report evidence.')
-          }
-          setRiskSnapshot({ evidence_id: result.evidence_id, risk_report: result.risk_report })
-          setSnapshotError('')
-          setNow(Date.now())
-        }
-      } else {
-        const result = await api<Snapshot>('/options-agent/snapshot', 'POST', context)
-        if (canPublish(version, revision.current, mounted.current)) {
-          if (!hasChainSnapshotShape(result)) {
-            throw new Error('Options chain snapshot evidence is incomplete.')
-          }
-          setSnapshot(result)
-          setSnapshotError('')
-          setNow(Date.now())
-        }
-      }
-    } catch (e) {
-      if (canPublish(version, revision.current, mounted.current)) {
-        setSnapshotError(failure(e))
-        setMonitoring(false)
-      }
-    } finally {
-      if (activeSnapshotVersion.current === version) {
-        activeSnapshotVersion.current = null
-        if (mounted.current) setLoadingSnapshot(false)
-      }
-    }
-  }, [context, resolvedScope])
-
-  useEffect(() => {
-    if (!monitoring) return
-    return watchVisibleSnapshots(() => { void refresh() }, setVisible)
-  }, [monitoring, refresh])
+  }, [loadSessions])
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
@@ -592,14 +445,8 @@ export default function OptionsChat() {
     chatAbort.current?.abort()
     revision.current += 1
     activeChatVersion.current = null
-    activeSnapshotVersion.current = null
     setBusy(false)
-    setLoadingSnapshot(false)
     setResolvedScope(null)
-    setPortfolioEvidence(null)
-    setRiskSnapshot(null)
-    setSnapshot(null)
-    setSnapshotError('')
     setTurns([])
     threads.current = {}
     setInputKey(key => key + 1)
@@ -608,16 +455,13 @@ export default function OptionsChat() {
     setPreviousTopic(null)
     setPinnedScope(null)
     setConversationId(null)
-    setMonitoring(false)
+    setSessionId(null)
     setError('')
     setScopeChangeConflict(false)
     if (clearQuestion) setQuestion('')
   }
 
   function changeContext(next: Context) {
-    setMonitoring(false)
-    setSnapshot(null)
-    setSnapshotError('')
     delete threads.current.chain
     if (resolvedScope === 'chain') {
       setConversationId(null)
@@ -633,22 +477,48 @@ export default function OptionsChat() {
     resetConversationState(false)
   }
 
+  async function openSession(id: string) {
+    if (busy || id === sessionId) return
+    try {
+      const saved = await api<unknown>(`/options-agent/chat-sessions/${encodeURIComponent(id)}`)
+      if (!mounted.current) return
+      if (!isSavedSession(saved)) throw new Error('This chat could not be opened.')
+      resetConversationState(true)
+      setTurns(saved.turns.map(restoreTurn))
+      threads.current = { ...saved.state.threads }
+      setPreviousTopic(saved.state.previous_topic ?? null)
+      if (saved.state.context) setContext(saved.state.context)
+      const last = lastSpecialist(saved.turns)
+      if (last) {
+        setConversationId(last.conversationId)
+        setResolvedScope(last.scope)
+      }
+      setSessionId(saved.id)
+    } catch (e) {
+      if (mounted.current) setError(failure(e))
+    }
+  }
+
+  async function deleteSession(id: string) {
+    try {
+      await api(`/options-agent/chat-sessions/${encodeURIComponent(id)}`, 'DELETE')
+      if (!mounted.current) return
+      if (id === sessionId) startNewChat()
+      loadSessions()
+    } catch (e) {
+      if (mounted.current) setHistoryError(failure(e))
+    }
+  }
+
   async function ask(message: string, resumeIndex?: number) {
     const trimmed = message.trim()
-    if (
-      !trimmed ||
-      activeChatVersion.current !== null ||
-      activeSnapshotVersion.current !== null ||
-      !status?.configured
-    ) {
-      return
-    }
+    if (!trimmed || activeChatVersion.current !== null || !status?.configured) return
 
     const version = revision.current
     activeChatVersion.current = version
     const controller = new AbortController()
     chatAbort.current = controller
-    setChatStage('Routing your question…')
+    setChatStage('Understanding your question…')
     setBusy(true)
     setError('')
     setScopeChangeConflict(false)
@@ -663,6 +533,7 @@ export default function OptionsChat() {
       }
       const body: Record<string, unknown> = {
         message: trimmed, workspace_chat: true,
+        ...(sessionId ? { session_id: sessionId } : {}),
         ...(resume?.context ? { context: resume.context } : context.underlying.trim() ? { context } : {}),
         ...(resume || imported ? { analytics_mode: true, historical_input: imported } :
           report ? { report_kind: report.kind, report_id: report.id, conversation_id: report.conversation } :
@@ -673,10 +544,14 @@ export default function OptionsChat() {
 
       const raw = await agentStream(path, body, controller.signal, stage => {
           if (canPublish(version, revision.current, mounted.current)) {
-            setChatStage(stage === 'model' ? 'Generating and validating your answer…' : stage === 'mcp' ? 'Reading current evidence…' : 'Request accepted…')
+            setChatStage(stage === 'model' ? 'Writing your answer…' : stage === 'mcp' ? 'Looking up your data…' : 'Working on it…')
           }
         })
       if (!canPublish(version, revision.current, mounted.current)) return
+      if (isRecord(raw) && typeof raw.session_id === 'string') {
+        setSessionId(raw.session_id)
+        loadSessions()
+      }
       // A pin applies to the question it was drafted for; follow-ups route normally.
       if (!resume && !imported && !report) setPinnedScope(null)
 
@@ -684,7 +559,7 @@ export default function OptionsChat() {
         if (!isDraftReply(raw)) throw new Error('Unexpected strategy draft response.')
         const turn: Turn = { scope: 'strategy_draft', agent_id: raw.agent_id, answer: raw.answer, question: trimmed, draft: raw.draft, resolution: raw.resolution }
         setTurns(previous => [...previous, turn])
-        setQuestion(''); setHistoricalInput(''); setMonitoring(false); setReport(null); setPreviousTopic(null)
+        setQuestion(''); setHistoricalInput(''); setReport(null); setPreviousTopic(null)
         return
       }
       if (isRecord(raw) && (raw.scope === 'analytics' || raw.scope === 'ranking' || (report && raw.scope === report.kind))) {
@@ -709,7 +584,6 @@ export default function OptionsChat() {
         setTurns(previous => resumeIndex === undefined ? [...previous, turn] : previous.map((t, i) => i === resumeIndex ? turn : t))
         if (!resume) setQuestion('')
         if (!resume) setHistoricalInput('')
-        setMonitoring(false)
         if (turn.scope !== 'report') setReport(null)
         return
       }
@@ -725,26 +599,14 @@ export default function OptionsChat() {
       setConversationId(result.conversation_id)
       threads.current[result.scope] = result.conversation_id
       setPreviousTopic(null)
-      if (result.scope !== resolvedScope) setMonitoring(false)
       setResolvedScope(result.scope)
-
-      if (result.scope === 'portfolio') {
-        setPortfolioEvidence(result.portfolio_snapshot)
-      } else if (result.scope === 'risk') {
-        setRiskSnapshot(result.risk_snapshot)
-      } else {
-        setSnapshot(result.snapshot)
-      }
-
-      setSnapshotError('')
       setTurns(previous => [...previous, { ...result, question: trimmed }])
       setQuestion('')
     } catch (e) {
       if (canPublish(version, revision.current, mounted.current)) {
         const isScopeConflict = e instanceof ApiError && e.status === 409 && e.code === 'conversation_scope_changed'
         setScopeChangeConflict(isScopeConflict)
-        setError(controller.signal.aborted ? 'Analysis stopped.' : failure(e) + (e instanceof ApiError && e.runId ? ` (Run: ${e.runId})` : ''))
-        setMonitoring(false)
+        setError(controller.signal.aborted ? 'Stopped.' : failure(e))
       }
     } finally {
       if (activeChatVersion.current === version) {
@@ -766,257 +628,113 @@ export default function OptionsChat() {
     void ask(question)
   }
 
-  const historicalChain = effectiveScope === 'chain' && snapshot?.source === 'nse_eod'
-  const stale = effectiveScope === 'chain' && snapshot && !historicalChain && now - new Date(snapshot.retrieved_at).getTime() > 90000
-  const disabled = busy || loadingSnapshot
-  const refreshDisabled = disabled || !effectiveScope
-  const strikes = snapshot ? Array.from(new Set(snapshot.rows.map(r => r.strike))).sort((a, b) => a - b) : []
-  const hasAsideData =
-    effectiveScope === 'portfolio' ? Boolean(portfolioEvidence)
-      : effectiveScope === 'risk' ? Boolean(riskSnapshot)
-        : effectiveScope === 'chain' ? Boolean(snapshot)
-          : false
+  const lastRiskIndex = turns.map(t => t.scope).lastIndexOf('risk')
+  const canAsk = !busy && Boolean(status?.configured)
 
-  const asideTitle =
-    effectiveScope === 'portfolio' ? 'Portfolio evidence'
-      : effectiveScope === 'risk' ? 'Portfolio risk'
-        : 'Market snapshot'
-
-  return <>
-    <div className="page-heading">
-      <div>
-        <h1>AI chat<span className="accent">.</span></h1>
-        <p>Ask about options, strategies, portfolio ideas, holdings and risk.</p>
-      </div>
-      <span className="badge"><ShieldCheck size={13} /> READ ONLY</span>
-    </div>
-
-    <section className="panel options-chat-controls" aria-label="Market context">
-      <div className="toolbar">
-          <label>
-            Underlying
-            <input
-              value={context.underlying}
-              maxLength={40}
-              disabled={disabled}
-              onChange={e => changeContext({ ...context, underlying: e.target.value.toUpperCase() })}
-              placeholder="NIFTY or RELIANCE"
-            />
-          </label>
-          <label>
-            Exchange
-            <select
-              value={context.exchange}
-              disabled={disabled}
-              onChange={e => changeContext({ ...context, exchange: e.target.value, expiry: null })}
-            >
-              <option value="nse_fo">NSE F&O</option>
-              <option value="bse_fo">BSE F&O</option>
-            </select>
-          </label>
-          <label>
-            Expiry
-            <input
-              value={context.expiry || ''}
-              maxLength={40}
-              disabled={disabled}
-              onChange={e => changeContext({ ...context, expiry: e.target.value || null })}
-              placeholder="Nearest available"
-            />
-          </label>
-
-        <button type="button" disabled={refreshDisabled} onClick={() => void refresh()}>
-          <RefreshCw size={14} />{loadingSnapshot ? 'Fetching…' : 'Refresh snapshot'}
-        </button>
-
-        <label className="options-monitor-toggle">
-          <input
-            type="checkbox"
-            checked={monitoring}
-            disabled={refreshDisabled}
-            onChange={e => {
-              setMonitoring(e.target.checked)
-              if (e.target.checked) void refresh()
-            }}
-          />
-          Refresh every minute
-        </label>
-      </div>
-      <p className="options-context-note">Market context applies to new options questions. Refresh runs while this page is open and visible.</p>
-      <p className="options-context-note" role="status">Monitoring: {monitoring ? visible ? 'active · refresh every 60 seconds' : 'paused · page hidden' : 'off'}</p>
-    </section>
-
-    {effectiveScope === 'risk' && <PortfolioRiskSettings onRevision={setPolicyRevision} />}
-
-    <div className="options-chat-layout">
-      <section className="panel options-conversation" aria-label="Trading and portfolio conversation">
-        <div className="section-heading">
+  return (
+    <div className="ai-chat">
+      <section className="panel ai-chat-main" aria-label="Trading and portfolio conversation">
+        <header className="ai-chat-header">
           <div>
-            <h2><MessageCircle size={18} /> Conversation</h2>
-            {context.underlying && <p className="options-research-context">{context.underlying} · {context.exchange.startsWith('bse') ? 'BSE F&O' : 'NSE F&O'}{context.expiry ? ' · ' + context.expiry : ''}</p>}
-            <a className="text-link options-snapshot-jump" href="#market-snapshot">View evidence</a>
+            <h1>AI chat</h1>
+            <p>One chat for options, your portfolio, risk and strategies.</p>
           </div>
-          <button
-            type="button"
-            disabled={disabled || (!turns.length && !scopeChangeConflict && !conversationId)}
-            onClick={startNewChat}
-          >
-            New chat
-          </button>
-        </div>
+          <div className="ai-chat-header-actions">
+            {turns.length > 0 && <button type="button" disabled={busy} onClick={startNewChat}>New chat</button>}
+            <span className="badge"><ShieldCheck size={13} /> Read only</span>
+          </div>
+        </header>
 
         {status && !status.mcp_ready && (
           <div className="options-setup-note" role="status">
-            <b>Options monitoring is temporarily unavailable.</b>
-            <p>The options data service is not ready. Ask the server operator to check the service configuration.</p>
+            <b>The AI chat is temporarily unavailable.</b>
+            <p>The data service is not ready. Ask the server operator to check the service configuration.</p>
           </div>
         )}
 
         {status && !status.model_configured && (
           <div className="options-setup-note" role="status">
             <b>AI replies need server configuration.</b>
-            <p>{status.setup_error || `Add ${status.api_key_env} to the server configuration and restart the backend.`} You can still refresh Kotak snapshots here. Your broker key and AI key serve different purposes.</p>
+            <p>{status.setup_error || `Add ${status.api_key_env} to the server configuration and restart the backend.`}</p>
           </div>
         )}
 
         <div className="options-messages" role="log" aria-label="Conversation messages" aria-live="polite">
           {!turns.length && (
             <div className="options-chat-welcome">
-              <span className="options-chat-symbol"><MessageCircle size={28} /></span>
-              <h2>What would you like to analyze?</h2>
-              <p>Ask a follow-up or switch topics here.</p>
+              <span className="options-chat-symbol"><MessageCircle size={26} /></span>
+              <h2>What would you like to know?</h2>
+              <p>Ask in your own words. The right specialist answers automatically.</p>
               <div className="options-suggestions">
                 {suggestions.map(s => (
-                  <button key={s} type="button" disabled={disabled || !status?.configured} onClick={() => { setQuestion(s); void ask(s) }}>
+                  <button key={s} type="button" disabled={!canAsk} onClick={() => { setQuestion(s); void ask(s) }}>
                     {s}<span>↗</span>
                   </button>
                 ))}
               </div>
-              <small>Snapshot analysis only. Exchange freshness is unverified. No orders. This page refresh is separate from opt-in platform background alerts.</small>
             </div>
           )}
 
           {turns.map((turn, index) => (
             <div className="options-turn" key={index}>
-              <div className="options-message options-user"><small>YOU</small><p>{turn.question}</p></div>
+              <div className="options-message options-user"><p>{turn.question}</p></div>
               <div className="options-message options-assistant">
-                <div className="options-assistant-header">
-                  <span className="agent-badge">
-                    <ShieldCheck size={14} className={`agent-icon ${turn.scope}`} />
-                    <b>{turn.scope === 'risk' ? 'Portfolio Risk Specialist' :
-                        turn.scope === 'portfolio' ? 'Portfolio Specialist' :
-                        turn.scope === 'chain' ? 'Options Trading Specialist' :
-                        turn.scope === 'strategy_draft' ? 'Strategy Drafter' :
-                        'Trading Specialist'}</b>
-                  </span>
-                  <small>OPTIONS AGENT · {turn.agent_id} · scope: {turn.scope}</small>
-                </div>
+                <span className={`answer-topic topic-${turn.scope}`}>{topicLabel(turn.scope)}</span>
                 <div className="options-answer-container">
-                   {turn.scope === 'analytics' && turn.analytics
-                    ? <AnalyticsEvidence result={turn.analytics} busy={disabled} onContinue={() => void ask(turn.question, index)} />
-                    : <FormattedAnswer content={turn.answer} />}
-                  {turn.scope === 'report' && <small>Saved report evidence · {turn.citations?.join(', ')}</small>}
+                  {turn.scope === 'analytics' && turn.analytics
+                    ? <AnalyticsEvidence result={turn.analytics} busy={busy} onContinue={() => void ask(turn.question, index)} />
+                    : <AnswerBody text={turn.answer} />}
                   {turn.scope === 'strategy_draft' && turn.draft && turn.resolution && <StrategyDraftCard draft={turn.draft} resolution={turn.resolution} />}
                 </div>
                 {turn.scope === 'portfolio' && (
-                  <div className="options-evidence">
-                    <details className="options-evidence-disclosure">
-                      <summary className="options-evidence-summary">
-                        <span className="evidence-summary-badge">
-                          <ShieldCheck size={12} /> Portfolio Evidence
-                        </span>
-                        <span className="evidence-summary-hint">View deterministic audit trail ▾</span>
-                      </summary>
-                      <div className="options-evidence-body">
-                        <PortfolioEvidence snapshot={turn.portfolio_snapshot} />
-                        <p className="options-citation-line">Cited evidence: {turn.evidence_ids.join(', ')}</p>
-                      </div>
-                    </details>
-                  </div>
+                  <details className="options-evidence-disclosure">
+                    <summary className="options-evidence-summary">Show the holdings data used</summary>
+                    <div className="options-evidence-body"><PortfolioEvidence snapshot={turn.portfolio_snapshot} /></div>
+                  </details>
                 )}
                 {turn.scope === 'risk' && (
-                  <div className="options-evidence">
-                    <details className="options-evidence-disclosure">
-                      <summary className="options-evidence-summary">
-                        <span className="evidence-summary-badge">
-                          <ShieldCheck size={12} /> Deterministic Risk Audit
-                        </span>
-                        <span className="evidence-summary-hint">
-                          {turn.risk_snapshot.risk_report ?
-                            `Report: ${turn.risk_snapshot.risk_report.coverage.passed} passed · ${turn.risk_snapshot.risk_report.coverage.breached} breached · ${turn.risk_snapshot.risk_report.coverage.cannot_assess} unconfigured ▾` :
-                            'View deterministic audit trail ▾'}
-                        </span>
-                      </summary>
-                      <div className="options-evidence-body">
-                        <PortfolioRiskPanel report={turn.risk_snapshot.risk_report} currentRevision={policyRevision} />
-                        <p className="options-citation-line">Cited evidence: {turn.evidence_ids.join(', ')} · Risk reports: {turn.risk_report_ids.join(', ')}</p>
-                      </div>
-                    </details>
-                  </div>
+                  <details className="options-evidence-disclosure">
+                    <summary className="options-evidence-summary">
+                      {turn.risk_snapshot.risk_report
+                        ? `Show risk checks · ${turn.risk_snapshot.risk_report.coverage.passed} passed · ${turn.risk_snapshot.risk_report.coverage.breached} breached · ${turn.risk_snapshot.risk_report.coverage.cannot_assess} not set`
+                        : 'Show risk checks'}
+                    </summary>
+                    <div className="options-evidence-body">
+                      <PortfolioRiskPanel report={turn.risk_snapshot.risk_report} currentRevision={policyRevision} onAsk={index === lastRiskIndex ? askAboutFinding : undefined} />
+                      {index === lastRiskIndex && <PortfolioRiskSettings onRevision={setPolicyRevision} />}
+                    </div>
+                  </details>
                 )}
                 {turn.scope === 'chain' && (
-                  <div className="options-evidence">
-                    <details className="options-evidence-disclosure">
-                      <summary className="options-evidence-summary">
-                        <span className="evidence-summary-badge">
-                          <ShieldCheck size={12} /> {turn.snapshot.source === 'nse_eod' ? 'NSE closing snapshot' : 'Kotak snapshot'} · {turn.snapshot.underlying} · {turn.snapshot.expiry}
-                        </span>
-                        <span className="evidence-summary-hint">
-                          {turn.snapshot.summary?.put_call_ratio != null ? `PCR: ${turn.snapshot.summary.put_call_ratio.toFixed(2)} · ` : ''}
-                          {turn.snapshot.session_date ? 'Session ' + turn.snapshot.session_date : 'Retrieved ' + timestamp(turn.snapshot.retrieved_at) + ' IST'} ▾
-                        </span>
-                      </summary>
-                      <div className="options-evidence-body">
-                        <div className="options-chain-kpi-bar">
-                          <div className="chain-kpi-item">
-                            <span className="kpi-label">Put/Call Ratio</span>
-                            <span className="kpi-value">{turn.snapshot.summary?.put_call_ratio != null ? turn.snapshot.summary.put_call_ratio.toFixed(2) : 'Unavailable'}</span>
-                          </div>
-                          <div className="chain-kpi-item">
-                            <span className="kpi-label">Total Call OI</span>
-                            <span className="kpi-value">{count(turn.snapshot.summary?.call_open_interest)}</span>
-                          </div>
-                          <div className="chain-kpi-item">
-                            <span className="kpi-label">Total Put OI</span>
-                            <span className="kpi-value">{count(turn.snapshot.summary?.put_open_interest)}</span>
-                          </div>
-                          <div className="chain-kpi-item">
-                            <span className="kpi-label">Contracts</span>
-                            <span className="kpi-value">{turn.snapshot.rows.length}</span>
-                          </div>
-                        </div>
-                        <p className="options-citation-line">
-                          Snapshot {turn.snapshot.snapshot_id} · Retrieved {timestamp(turn.snapshot.retrieved_at)} IST · {turn.snapshot.session_date ? 'historical close' : 'exchange freshness unverified'}
-                          {turn.snapshot.source === 'nse_eod' && turn.snapshot.source_url?.startsWith('https://nsearchives.nseindia.com/content/fo/') &&
-                            <> · <a href={turn.snapshot.source_url}>NSE source archive</a></>}
-                        </p>
-                      </div>
-                    </details>
-                  </div>
+                  <details className="options-evidence-disclosure">
+                    <summary className="options-evidence-summary">Show option chain · {chainSummary(turn.snapshot)}</summary>
+                    <div className="options-evidence-body"><ChainEvidence snapshot={turn.snapshot} /></div>
+                  </details>
                 )}
               </div>
             </div>
           ))}
 
-          {busy && <p className="options-thinking" role="status">{chatStage || 'Preparing your answer…'} {<button type="button" onClick={() => chatAbort.current?.abort()}>Stop</button>}</p>}
+          {busy && <p className="options-thinking" role="status">{chatStage || 'Working on it…'} <button type="button" onClick={() => chatAbort.current?.abort()}>Stop</button></p>}
           <div ref={bottom} />
         </div>
 
         {error && (
           <div className="error options-chat-error" role="alert">
             <span>{error}</span>
-            {scopeChangeConflict && (
-              <button type="button" onClick={startNewChat}>New chat</button>
-            )}
+            {scopeChangeConflict && <button type="button" onClick={startNewChat}>New chat</button>}
           </div>
         )}
 
         <form className="options-composer" onSubmit={submit}>
-          {report && <p>Attached {report.kind} report · {report.id} <button type="button" onClick={() => setReport(null)}>Remove</button></p>}
-          {pinnedScope && !report && <p className="ask-ai-pin">Asking the {scopeLabel[pinnedScope]} specialist directly <button type="button" onClick={() => setPinnedScope(null)}>Let AI choose</button></p>}
-          {status?.analytics_tools_enabled && status.analytics_composite_enabled && <HistoricalInputs key={inputKey} context={context} busy={disabled} historicalInput={historicalInput} setHistoricalInput={setHistoricalInput} setError={setError} />}
-          <label htmlFor="options-question">Your question</label>
-          <div>
+          <div className="composer-chips">
+            <MarketChip context={context} disabled={busy} onChange={changeContext} />
+            {report && <span className="composer-chip">About a saved {report.kind} <button type="button" aria-label="Remove saved report" onClick={() => setReport(null)}>×</button></span>}
+            {pinnedScope && !report && <span className="composer-chip ask-ai-pin">Asking the {scopeLabel[pinnedScope]} specialist <button type="button" onClick={() => setPinnedScope(null)}>Let AI choose</button></span>}
+          </div>
+          {status?.analytics_tools_enabled && status.analytics_composite_enabled && <HistoricalInputs key={inputKey} context={context} busy={busy} historicalInput={historicalInput} setHistoricalInput={setHistoricalInput} setError={setError} />}
+          <label htmlFor="options-question" className="sr-only">Your question</label>
+          <div className="composer-input">
             <textarea
               id="options-question"
               ref={questionInput}
@@ -1025,95 +743,24 @@ export default function OptionsChat() {
               rows={2}
               disabled={busy}
               onChange={e => setQuestion(e.target.value)}
-              placeholder="Ask about a strategy, your portfolio or risk…"
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  if (canAsk && question.trim()) void ask(question)
+                }
+              }}
+              placeholder="Ask about options, your portfolio, risk or a strategy…"
             />
-            <button type="submit" className="primary" aria-label="Send question" disabled={disabled || !status?.configured || !question.trim()}>
+            <button type="submit" className="primary" aria-label="Send question" disabled={!canAsk || !question.trim()}>
               <Send size={17} />
             </button>
           </div>
-          <small>Read-only analysis · No trade execution · Evidence belongs to your signed-in account</small>
+          <small>Enter to send · Shift+Enter for a new line · Read-only: no orders are placed.</small>
         </form>
       </section>
 
-      <aside id="market-snapshot" className="panel options-snapshot" aria-label="Latest option snapshot">
-        <div className="section-heading">
-          <h2>{asideTitle}</h2>
-          <span className={`badge ${stale || snapshotError ? 'amber' : ''}`}>
-            {snapshotError ? 'REFRESH FAILED' : historicalChain ? 'NSE END OF DAY' : stale ? 'OLDER SNAPSHOT' : hasAsideData ? 'KOTAK REST' : 'NO DATA'}
-          </span>
-        </div>
-
-        {snapshotError && (
-          <div className="error options-chat-error" role="alert">
-            <span>{snapshotError}{hasAsideData && ' The previous snapshot is retained below.'}</span>
-          </div>
-        )}
-
-        {effectiveScope === null && (
-          <div className="empty-state">Ask a question to see its supporting evidence.</div>
-        )}
-
-        {effectiveScope === 'portfolio' && (
-          portfolioEvidence
-            ? <PortfolioEvidence snapshot={portfolioEvidence} />
-            : <div className="empty-state">Refresh to retrieve portfolio evidence. Missing values remain unavailable.</div>
-        )}
-
-        {effectiveScope === 'risk' && (
-          riskSnapshot
-            ? <PortfolioRiskPanel report={riskSnapshot.risk_report} currentRevision={policyRevision} stale={!!snapshotError} onAsk={askAboutFinding} />
-            : <div className="empty-state">Refresh or ask a risk question to evaluate your deterministic portfolio risk report.</div>
-        )}
-
-        {effectiveScope === 'chain' && (
-          !snapshot ? (
-            <div className="empty-state">
-              Your snapshot will appear here.
-              <small>Connect Kotak in <Link href="/connections/" className="text-link">Connections</Link>, then refresh. No sample chain is substituted.</small>
-            </div>
-          ) : <>
-            <div className="options-snapshot-meta">
-              <b>{snapshot.underlying} · {snapshot.expiry}</b>
-              <span>Retrieved {timestamp(snapshot.retrieved_at)} IST</span>
-              <small>{historicalChain ? 'Historical close · ' + snapshot.session_date : 'Exchange freshness unverified'}</small>
-            </div>
-            <div className="options-summary">
-              <div><small>Call OI · returned strikes</small><b>{count(snapshot.summary.call_open_interest)}</b></div>
-              <div><small>Put OI · returned strikes</small><b>{count(snapshot.summary.put_open_interest)}</b></div>
-              <div><small>Partial-chain put/call ratio</small><b>{count(snapshot.summary.put_call_ratio)}</b></div>
-            </div>
-            <div className="table-scroll options-snapshot-table">
-              <table>
-                <caption>Premiums, volume and OI · returned strikes</caption>
-                <thead>
-                  <tr><th>Call OI</th><th>Call volume</th><th>{historicalChain ? 'Call close' : 'Call LTP'}</th><th>Strike</th><th>{historicalChain ? 'Put close' : 'Put LTP'}</th><th>Put volume</th><th>Put OI</th></tr>
-                </thead>
-                <tbody>
-                  {strikes.map(strike => {
-                    const call = snapshot.rows.find(r => r.strike === strike && r.side === 'CALL')
-                    const put = snapshot.rows.find(r => r.strike === strike && r.side === 'PUT')
-                    return (
-                      <tr key={strike}>
-                        <td>{count(call?.open_interest ?? null)}</td>
-                        <td>{count(call?.volume ?? null)}</td>
-                        <td>{money(historicalChain ? call?.close_price : call?.ltp)}</td>
-                        <td>{count(strike)}</td>
-                        <td>{money(historicalChain ? put?.close_price : put?.ltp)}</td>
-                        <td>{count(put?.volume ?? null)}</td>
-                        <td>{count(put?.open_interest ?? null)}</td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <details className="options-limitations">
-              <summary>Data coverage and limitations</summary>
-              <ul>{snapshot.limitations.map(text => <li key={text}>{text}</li>)}</ul>
-            </details>
-          </>
-        )}
-      </aside>
+      <ChatHistory sessions={sessions} activeId={sessionId} busy={busy} error={historyError}
+        onOpen={id => void openSession(id)} onNew={startNewChat} onDelete={id => void deleteSession(id)} />
     </div>
-  </>
+  )
 }

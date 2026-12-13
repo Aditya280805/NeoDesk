@@ -36,7 +36,7 @@ export const METRIC_ROWS: [string, (m: RunMetrics) => string][] = [
 
 export function runLabel(job: BacktestJob): string {
   const d = job.draft
-  if (d) return `${STRATEGY_NAME[d.kind] ?? d.kind} · ${d.underlying_id} · ${d.kind === 'bull_call_spread' ? `buy ${d.long_call_otm_percent}% / sell ${d.call_otm_percent}%` : `${d.call_otm_percent}% OTM`} · ≥${d.min_days_to_expiry}d`
+  if (d) return `${STRATEGY_NAME[d.kind] ?? d.kind} · ${d.underlying_id} · ${d.kind === 'bull_call_spread' ? `buy ${d.long_call_otm_percent}% / sell ${d.call_otm_percent}%` : d.kind === 'short_put' ? `put ${d.put_otm_percent}% OTM` : `${d.call_otm_percent}% OTM`} · ≥${d.min_days_to_expiry}d`
   const kind = STRATEGY_NAME[(job.request?.kind ?? 'covered_call') as StrategyDraft['kind']] ?? job.request?.kind
   return `${kind} · ${(job.request?.start ?? '').slice(0, 10)} → ${(job.request?.end ?? '').slice(0, 10)}`
 }
@@ -47,8 +47,14 @@ const shift = (v: string | number, by: number, min = 0) => String(Math.max(min, 
 export function tweakVariants(d: StrategyDraft): { label: string; draft: StrategyDraft }[] {
   const out: { label: string; draft: StrategyDraft }[] = []
   const otm = Number(d.call_otm_percent)
+  if (d.kind === 'short_put' && d.put_otm_percent != null) {
+    const put = Number(d.put_otm_percent)
+    out.push({ label: `Put ${shift(put, 1)}% OTM`, draft: { ...d, put_otm_percent: shift(put, 1) } })
+    if (put >= 1) out.push({ label: `Put ${shift(put, -1)}% OTM`, draft: { ...d, put_otm_percent: shift(put, -1) } })
+  } else {
   out.push({ label: `Call ${shift(otm, 1)}% OTM`, draft: { ...d, call_otm_percent: shift(otm, 1) } })
   if (otm >= 1 && (d.kind !== 'bull_call_spread' || otm - 1 > Number(d.long_call_otm_percent ?? 0))) out.push({ label: `Call ${shift(otm, -1)}% OTM`, draft: { ...d, call_otm_percent: shift(otm, -1) } })
+  }
   const days = Number(d.min_days_to_expiry)
   const other = days < 14 ? 14 : 7
   out.push({ label: `Enter ≥ ${other} days before expiry`, draft: { ...d, min_days_to_expiry: other } })
