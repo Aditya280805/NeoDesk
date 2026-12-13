@@ -160,6 +160,8 @@ def create_app(config: Settings):
     from app.terminal.options_platform_store import OptionsPlatformStore
     from app.terminal.options_platform_service import OptionsPlatformService
     app.state.options_platform_store = OptionsPlatformStore(store)
+    from app.terminal.chat_sessions import ChatSessionStore
+    app.state.chat_sessions = ChatSessionStore(store)
     app.state.options_platform_service = OptionsPlatformService(app.state.options_agent, app.state.options_platform_store)
     from app.terminal.options_monitoring import OptionsMonitoringService
     app.state.options_monitoring_service = OptionsMonitoringService(app.state.options_platform_service)

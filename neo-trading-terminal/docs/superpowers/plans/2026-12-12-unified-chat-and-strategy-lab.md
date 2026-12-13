@@ -18,7 +18,7 @@
 
 That's roughly 2 of 7 roadmap items done, plus most of the maths port. Everything about strategies (items 2–7) remains.
 
-## 2. Phase A: unified chat redesign (recommended next)
+## 2. Phase A: unified chat redesign (done: commit pending)
 
 **Problems seen today.**
 - Markdown tables render as raw `| … |` text, because `FormattedAnswer` has no table support.

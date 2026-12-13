@@ -37,6 +37,8 @@ class UnifiedChatRequest(BaseModel):
     # Set by an in-page "Ask AI" button: the user picked the specialist, so routing is skipped.
     # Authorization is unchanged; each specialist still issues its own scoped capability.
     pinned_scope: Literal['chain', 'portfolio', 'risk', 'ranking', 'strategy_draft'] | None = None
+    # The saved chat this turn belongs to (history panel). Only used to file the answer.
+    session_id: UUID | None = None
 
     @field_validator('historical_input')
     @classmethod

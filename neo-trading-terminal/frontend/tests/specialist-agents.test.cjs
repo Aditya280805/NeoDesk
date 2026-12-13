@@ -111,6 +111,7 @@ function createHarness(options = {}) {
   const requests = []
   const responseQueue = []
   let monitorWatcherCalls = []
+  let sessionListCalls = 0
   let cursor = 0
   let pendingEffects = []
 
@@ -171,6 +172,10 @@ function createHarness(options = {}) {
 
   const fakeFetch = async (url, init = {}) => {
     const parsedBody = init.body ? JSON.parse(init.body) : undefined
+    if (url.endsWith('/api/options-agent/chat-sessions') && (init.method || 'GET') === 'GET') {
+      sessionListCalls += 1
+      return { ok: true, status: 200, headers: new Headers(), json: async () => ({ sessions: options.sessions || [] }) }
+    }
     requests.push({ url, method: init.method || 'GET', body: parsedBody, signal: init.signal })
     const entry = responseQueue.shift()
     if (!entry) throw new contextError(`Unexpected fetch: ${init.method || 'GET'} ${url}`)
@@ -244,7 +249,7 @@ function createHarness(options = {}) {
   const OptionsChat = loadTs('pages/options-chat.tsx', {
     react: hooks,
     'next/link': { __esModule: true, default: Link },
-    'lucide-react': { __esModule: true, MessageCircle: Icon, RefreshCw: Icon, Send: Icon, ShieldCheck: Icon },
+    'lucide-react': new Proxy({ __esModule: true }, { get: (target, key) => key in target ? target[key] : Icon }),
     '@/lib/api': apiMod,
     '@/lib/optionsMonitoring': options.realMonitoring
       ? loadTs('lib/optionsMonitoring.ts', {}, sharedGlobals, vmState)
@@ -281,6 +286,7 @@ function createHarness(options = {}) {
     unmount,
     requests,
     monitorWatcherCalls,
+    sessionListCalls: () => sessionListCalls,
     queue: (...items) => responseQueue.push(...items),
     expire: () => fakeWindow.dispatchEvent(new Event('neodesk:session-expired')),
     html: tree => renderToStaticMarkup(tree),
@@ -341,9 +347,9 @@ const readyStatus = () => ({
   },
 })
 
-test('Auto-select routes chain, portfolio, and risk in one request each and activates concrete refresh only after routing', async () => {
+test('Auto-select routes chain, portfolio, and risk in one request each and labels the answer by topic', async () => {
   for (const [scopeName, fixture, expectedPattern, forbiddenPattern] of [
-    ['chain', chainFixture, /Kotak snapshot · NIFTY · 26Nov2026/, /portfolio-evidence|portfolio-risk/],
+    ['chain', chainFixture, /Show option chain · NIFTY options · expiry 26Nov2026/, /portfolio-evidence|portfolio-risk/],
     ['portfolio', portfolioFixture, /portfolio-evidence/, /portfolio-risk|Risk assessment/],
     ['risk', riskFixture, /portfolio-risk/, /portfolio-evidence|Portfolio summaries/],
   ]) {
@@ -356,10 +362,6 @@ test('Auto-select routes chain, portfolio, and risk in one request each and acti
       let tree = h.render()
       assert.equal(findScopeSelect(tree), undefined)
       tree = h.render()
-
-      // Before concrete scope exists, snapshot refresh and periodic monitoring are disabled.
-      assert.equal(findButton(tree, 'Refresh snapshot').props.disabled, true)
-      assert.equal(findMonitoringCheckbox(tree).props.disabled, true)
 
       findTextarea(tree).props.onChange({ target: { value: fixture.request.message } })
       tree = h.render()
@@ -377,21 +379,19 @@ test('Auto-select routes chain, portfolio, and risk in one request each and acti
 
       tree = h.render()
       const html = h.html(tree)
-      assert.match(html, new RegExp(fixture.response.agent_id))
-      assert.match(html, new RegExp(`scope: ${scopeName}`, 'i'))
+      // Plain topic label only: no agent ids, scope names or evidence identifiers on screen.
+      assert.match(html, new RegExp(`answer-topic topic-${scopeName}`))
+      assert.doesNotMatch(html, new RegExp(fixture.response.agent_id))
+      assert.doesNotMatch(html, /scope: |Cited evidence|Snapshot [0-9a-f-]{8}/i)
       assert.match(html, expectedPattern)
       assert.doesNotMatch(html, forbiddenPattern)
-
-      // Once routed to a concrete scope, snapshot refresh & monitoring are enabled.
-      assert.equal(findButton(tree, 'Refresh snapshot').props.disabled, false)
-      assert.equal(findMonitoringCheckbox(tree).props.disabled, false)
     } finally {
       h.unmount()
     }
   }
 })
 
-test('Auto-select clarify renders text only, creates no specialist conversation, and keeps refresh disabled', async () => {
+test('Auto-select clarify renders text only and creates no specialist conversation', async () => {
   const h = createHarness()
   try {
     h.queue(readyStatus())
@@ -411,15 +411,13 @@ test('Auto-select clarify renders text only, creates no specialist conversation,
     tree = h.render()
     const html = h.html(tree)
     assert.match(html, new RegExp(clarifyFixture.response.answer.slice(0, 35)))
-    assert.match(html, /master_router/)
-    assert.match(html, /scope: clarify/i)
+    assert.match(html, /topic-clarify/)
+    assert.doesNotMatch(html, /master_router/)
     assert.doesNotMatch(html, /options-evidence/)
     assert.doesNotMatch(html, /portfolio-evidence/)
     assert.doesNotMatch(html, /portfolio-risk/)
     assert.doesNotMatch(html, /Kotak snapshot/)
     assert.doesNotMatch(html, /Cited evidence/)
-    assert.equal(findButton(tree, 'Refresh snapshot').props.disabled, true)
-    assert.equal(findMonitoringCheckbox(tree).props.disabled, true)
 
     // Follow-up after clarify must not send any conversation_id.
     findTextarea(tree).props.onChange({ target: { value: portfolioFixture.request.message } })
@@ -492,7 +490,6 @@ test('HTTP 409 conversation_scope_changed preserves draft, retains conversation 
     // Incompatible conversation state cleared, draft preserved.
     assert.equal(findTextarea(tree).props.value, scopeChangeFixture.request.message)
     assert.doesNotMatch(h.html(tree), new RegExp(chainFixture.response.answer.slice(0, 30)))
-    assert.equal(findMonitoringCheckbox(tree).props.disabled, true)
 
     // Manual resubmission now creates a fresh conversation without old conversation_id.
     h.queue({ status: 200, data: { scope: 'risk', ...riskFixture.response } })
@@ -535,13 +532,12 @@ test('Auto-select rejects invalid or incomplete specialist payloads safely witho
     assert.equal(textOf(alert), 'Portfolio risk response is missing required risk report evidence.')
     assert.doesNotMatch(html, /Missing risk report/)
     assert.doesNotMatch(html, /portfolio-risk/)
-    assert.equal(findMonitoringCheckbox(tree).props.disabled, true)
   } finally {
     h.unmount()
   }
 })
 
-test('follow-up sends conversation_id and monitoring watcher stops on mode switch or New chat', async () => {
+test('follow-up sends conversation_id and session_id, and New chat starts fresh', async () => {
   const h = createHarness()
   try {
     h.queue(readyStatus())
@@ -554,17 +550,9 @@ test('follow-up sends conversation_id and monitoring watcher stops on mode switc
     findTextarea(tree).props.onChange({ target: { value: portfolioFixture.request.message } })
     tree = h.render()
 
-    h.queue({ status: 200, data: { scope: 'portfolio', ...portfolioFixture.response } })
+    h.queue({ status: 200, data: { scope: 'portfolio', ...portfolioFixture.response, session_id: 'session-1' } })
     await findForm(tree).props.onSubmit({ preventDefault() {} })
     await settle()
-
-    tree = h.render()
-    h.queue({ status: 200, data: portfolioFixture.response.portfolio_snapshot })
-    findMonitoringCheckbox(tree).props.onChange({ target: { checked: true } })
-    await settle()
-    h.render()
-    assert.equal(h.monitorWatcherCalls.length, 1)
-    assert.equal(h.monitorWatcherCalls[0].active, true)
 
     findTextarea(h.render()).props.onChange({ target: { value: 'Follow-up on positions' } })
     tree = h.render()
@@ -576,12 +564,17 @@ test('follow-up sends conversation_id and monitoring watcher stops on mode switc
     assert.equal(chatCalls.length, 2)
     assert.equal(chatCalls[0].body.conversation_id, undefined)
     assert.equal(chatCalls[1].body.conversation_id, portfolioFixture.response.conversation_id)
+    assert.equal(chatCalls[0].body.session_id, undefined)
+    assert.equal(chatCalls[1].body.session_id, 'session-1')
+    // The history list is refreshed after each saved answer.
+    assert.ok(h.sessionListCalls() >= 2)
 
-    findButton(h.render(), 'New chat').props.onClick()
+    treeNodes(h.render()).find(node => typeof node.props?.onNew === 'function').props.onNew()
     await settle()
-    h.render()
-    assert.equal(h.monitorWatcherCalls[0].active, false)
-    assert.equal(findMonitoringCheckbox(h.render()).props.disabled, true)
+    await sendTurn(h, 'portfolio', portfolioFixture.response, 'Fresh question')
+    const fresh = h.requests.at(-1).body
+    assert.equal(fresh.session_id, undefined)
+    assert.equal(fresh.conversation_id, undefined)
   } finally {
     h.unmount()
   }
@@ -634,7 +627,7 @@ test('Auto follow-up clarify retains active conversation_id and rejects spurious
     assert.equal(unifiedCalls[2].body.conversation_id, portfolioFixture.response.conversation_id)
 
     // Part B: fresh clarify after New chat must reject a non-null conversation_id from a misbehaving server.
-    findButton(h.render(), 'New chat').props.onClick()
+    treeNodes(h.render()).find(node => typeof node.props?.onNew === 'function').props.onNew()
     await settle()
     tree = h.render()
     findTextarea(tree).props.onChange({ target: { value: 'Help?' } })
@@ -907,81 +900,6 @@ test('error alert does not wrap message in <p> so .error contrast is preserved',
   }
 })
 
-test('snapshotError renders exact ApiError and refresh validation messages in a non-<p> alert container while retaining prior snapshot', async () => {
-  const h = createHarness()
-  try {
-    h.queue(readyStatus())
-    h.render()
-    await settle()
-
-    // Initial portfolio refresh fails with HTTP 503 ApiError.
-    let tree = h.render()
-    await sendTurn(h, 'portfolio', portfolioFixture.response)
-    tree = h.render()
-    h.queue({ status: 503, data: { detail: 'Portfolio refresh timed out at broker.' } })
-    await findButton(tree, 'Refresh snapshot').props.onClick()
-    await settle()
-
-    tree = h.render()
-    let snapAlert = treeNodes(tree).find(n => n.props?.role === 'alert')
-    assert.ok(snapAlert, 'Expected snapshotError alert')
-    assert.notEqual(snapAlert.type, 'p')
-    assert.equal(treeNodes(snapAlert).some(n => n.type === 'p'), false)
-    assert.match(snapAlert.props.className || '', /\berror\b/)
-    assert.match(snapAlert.props.className || '', /\boptions-chat-error\b/)
-    assert.equal(textOf(snapAlert), 'Portfolio refresh timed out at broker. The previous snapshot is retained below.')
-
-    // Succeed once, enable monitoring, then fail next refresh -> retains previous snapshot & appends notice.
-    h.queue({ status: 200, data: portfolioFixture.response.portfolio_snapshot })
-    await findButton(tree, 'Refresh snapshot').props.onClick()
-    await settle()
-    tree = h.render()
-    assert.match(h.html(tree), /portfolio-evidence/)
-
-    h.queue({ status: 503, data: { detail: 'Temporary upstream outage.' } })
-    findMonitoringCheckbox(tree).props.onChange({ target: { checked: true } })
-    await settle()
-
-    tree = h.render()
-    snapAlert = treeNodes(tree).find(n => n.props?.role === 'alert')
-    assert.ok(snapAlert)
-    assert.notEqual(snapAlert.type, 'p')
-    assert.equal(treeNodes(snapAlert).some(n => n.type === 'p'), false)
-    assert.equal(textOf(snapAlert), 'Temporary upstream outage. The previous snapshot is retained below.')
-    assert.match(h.html(tree), /portfolio-evidence/)
-    assert.equal(findMonitoringCheckbox(tree).props.checked, false)
-
-    // Incomplete refresh payload in risk mode must surface exact Error message (not generic fallback).
-    await sendTurn(h, 'risk', riskFixture.response)
-    tree = h.render()
-    h.queue({ status: 200, data: { evidence_id: riskFixture.response.risk_snapshot.evidence_id } })
-    await findButton(tree, 'Refresh snapshot').props.onClick()
-    await settle()
-
-    tree = h.render()
-    snapAlert = treeNodes(tree).find(n => n.props?.role === 'alert')
-    assert.ok(snapAlert)
-    assert.notEqual(snapAlert.type, 'p')
-    assert.equal(treeNodes(snapAlert).some(n => n.type === 'p'), false)
-    assert.equal(textOf(snapAlert), 'Portfolio risk snapshot is missing risk report evidence. The previous snapshot is retained below.')
-
-    // Incomplete chain refresh payload must be rejected before it reaches the renderer.
-    await sendTurn(h, 'chain', chainFixture.response)
-    tree = h.render()
-    h.queue({ status: 200, data: { rows: [], underlying: 'NIFTY' } })
-    await findButton(tree, 'Refresh snapshot').props.onClick()
-    await settle()
-
-    tree = h.render()
-    snapAlert = treeNodes(tree).find(n => n.props?.role === 'alert')
-    assert.ok(snapAlert)
-    assert.equal(textOf(snapAlert), 'Options chain snapshot evidence is incomplete. The previous snapshot is retained below.')
-  } finally {
-    h.unmount()
-  }
-})
-
-
 test('agent stream handles split Unicode and rejects EOF without completion', async () => {
   async function run(frames) {
     const bytes = new TextEncoder().encode(frames)
@@ -1021,9 +939,9 @@ test('one composer retains options, portfolio, risk and rankings in the transcri
     await sendTurn(h, 'ranking', { agent_id: 'options_trading_analysis', answer: 'Saved yield ranking', read_only: true })
     const html = h.html(h.render())
     assert.match(html, /Saved yield ranking/)
-    assert.match(html, /Portfolio Evidence/)
-    assert.match(html, /Deterministic Risk Audit/)
-    assert.match(html, /Kotak snapshot/)
+    assert.match(html, /Show the holdings data used/)
+    assert.match(html, /Show risk checks/)
+    assert.match(html, /Show option chain/)
     const last = h.requests.at(-1)
     assert.equal(last.body.workspace_chat, true)
     assert.equal(last.body.specialist_threads.portfolio, portfolioFixture.response.conversation_id)
@@ -1044,11 +962,10 @@ test('NSE archive evidence labels the observation date and uses closing prices',
       rows: saved.rows.map(row => ({ ...row, ltp: null, close_price: 187.31 })),
     } })
     const html = h.html(h.render())
-    assert.match(html, /NSE closing snapshot/)
-    assert.match(html, /Historical close.*2026-11-10/)
+    assert.match(html, /closing prices from 2026-11-10/)
     assert.match(html, /Call close/)
     assert.match(html, /187[.]31/)
-    assert.doesNotMatch(html, /exchange freshness unverified|KOTAK REST|Call LTP/i)
+    assert.doesNotMatch(html, /exchange freshness unverified|KOTAK REST|Call price/i)
   } finally {
     h.unmount()
   }
