@@ -3,7 +3,8 @@ import Link from 'next/link'
 import { flushSync } from 'react-dom'
 import { useRouter } from 'next/router'
 import { createContext, ReactNode, useContext, useEffect, useRef, useState } from 'react'
-import { Target, Activity, BarChart3, FlaskConical, Link2, LogOut, Wallet, MessageCircle, Menu, Settings } from 'lucide-react'
+import { Target, Activity, BarChart3, FlaskConical, Link2, LogOut, Wallet, MessageCircle, Menu, Settings,
+  LayoutDashboard, Layers3, CircleStop, CirclePlay, Landmark, NotebookPen } from 'lucide-react'
 import { api, failure, clearLegacyAuthToken, Status, User } from '@/lib/api'
 import { useMarketStore } from '@/stores/marketStore'
 import ThemeToggle from '@/components/ThemeToggle'
@@ -18,10 +19,10 @@ const Terminal = createContext<{status:Status|null;refresh:()=>Promise<void>;use
 export const useTerminal = () => useContext(Terminal)
 
 const routes = [
-  ['/dashboard/', 'Overview', BarChart3],
+  ['/dashboard/', 'Overview', LayoutDashboard],
   ['/stocks/', 'Stocks', BarChart3],
   ['/indices/', 'Indices & F&O', Activity],
-  ['/options/', 'Option chain', Activity],
+  ['/options/', 'Option chain', Layers3],
   ['/opportunities/', 'Opportunities', Target],
   ['/strategies/', 'Strategy lab', FlaskConical],
   ['/options-chat/', 'AI chat', MessageCircle],
@@ -50,7 +51,7 @@ function WorkspaceNav({ onNavigate }: { onNavigate?: () => void }) {
           event.preventDefault()
           void transitionBetweenViews(async () => { await router.push(url) }, 'workspace-navigation')
         }}>
-          <Icon size={17} aria-hidden="true"/>{name}
+          <Icon size={18} strokeWidth={1.9} aria-hidden="true"/>{name}
         </Link>
       })}
     </div>)}
@@ -273,7 +274,7 @@ export default function Layout({children}:{children:ReactNode}){
           </div>
         </dialog>
         <div className="workspace">
-          <header className={`topbar ${tradingMode === 'LIVE' ? 'live-mode' : ''}`}>
+          <header className="topbar">
             <button type="button" className="workspace-menu-toggle" ref={menuButton} aria-label="Workspace menu" aria-controls="workspace-menu" aria-expanded={menuOpen} onClick={() => {
               menu.current?.showModal()
               setMenuOpen(true)
@@ -283,21 +284,29 @@ export default function Layout({children}:{children:ReactNode}){
             </button>
             <div className="topbar-status">
               <span className={`dot ${status?.market_data_source === 'kotak' ? 'green' : 'amber'}`}/>
-              {status?.market_data_source === 'kotak' ? (status.market_error ? 'Kotak · quotes unavailable' : 'Kotak · connected') : 'Paper workspace'}
+              {status?.market_data_source === 'kotak'
+                ? (status.market_error ? 'Quotes unavailable' : 'Kotak connected')
+                : tradingMode === 'LIVE' ? 'Kotak offline' : 'Paper workspace'}
               <span className="top-separator">/</span>
               <span className="muted">NSE & BSE</span>
             </div>
             <div className="topbar-actions">
               <ThemeToggle/>
+              <div className="account-switch" role="group" aria-label="Trading account">
+                <button type="button" onClick={() => setTradingMode('PAPER')} aria-pressed={tradingMode === 'PAPER'}>
+                  <NotebookPen size={15} aria-hidden="true"/> Paper
+                </button>
+                <button type="button" onClick={() => setTradingMode('LIVE')} aria-pressed={tradingMode === 'LIVE'}>
+                  <Landmark size={15} aria-hidden="true"/> Kotak <span>Live</span>
+                </button>
+              </div>
               {tradingMode === 'LIVE' && (
-                <button className="danger" onClick={toggleOrders} disabled={stopBusy}>
+                <button type="button" className="order-switch" onClick={toggleOrders} disabled={stopBusy}
+                  data-stopped={Boolean(status?.orders_stopped)} aria-busy={stopBusy}>
+                  {status?.orders_stopped ? <CirclePlay size={16} aria-hidden="true"/> : <CircleStop size={16} aria-hidden="true"/>}
                   {stopBusy ? 'Updating…' : status?.orders_stopped ? 'Resume orders' : 'Stop orders'}
                 </button>
               )}
-              <div className="mode-pills">
-                <button onClick={() => setTradingMode('PAPER')} aria-pressed={tradingMode === 'PAPER'} className={tradingMode === 'PAPER' ? 'selected' : ''}>Paper</button>
-                <button onClick={() => setTradingMode('LIVE')} aria-pressed={tradingMode === 'LIVE'} className={`live-btn ${tradingMode === 'LIVE' ? 'selected' : ''}`}>Kotak account</button>
-              </div>
             </div>
           </header>
           <div className="ticker-bar"><IndexTickerStrip /></div>
@@ -306,11 +315,6 @@ export default function Layout({children}:{children:ReactNode}){
             {status?.market_data_source === 'demo' && (
               <div className="demo-banner">
                 Demo prices are synthetic. <Link href="/connections/">Connect Kotak Neo</Link>
-              </div>
-            )}
-            {tradingMode === 'LIVE' && (
-              <div className="demo-banner live-notice">
-                <strong>Live trading</strong> · Real money at risk
               </div>
             )}
             <div className="workspace-page" key={router.pathname}>{children}</div>

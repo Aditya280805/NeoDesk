@@ -1,6 +1,7 @@
 import { agentStream } from '@/lib/agentStream'
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { MessageCircle, Send, ShieldCheck } from 'lucide-react'
+import { ArrowUp, ArrowUpRight, ChartCandlestick, FlaskConical, History, Plus, ShieldCheck, Wallet } from 'lucide-react'
+import { BrandMark } from '@/components/PublicLink'
 import { ApiError, api, failure, money } from '@/lib/api'
 import PortfolioEvidence from '@/components/PortfolioEvidence'
 import type { PortfolioSnapshot } from '@/lib/portfolioEvidence'
@@ -56,7 +57,12 @@ type Reply =
 type SpecialTurn = { scope: 'ranking' | 'report' | 'analytics' | 'strategy_draft'; agent_id: string; answer: string; analytics?: AnalyticsResult; historicalInput?: unknown; context?: Context; actionId?: string; citations?: string[]; draft?: StrategyDraft | null; resolution?: DraftResolution | null }
 type Turn = (Reply | SpecialTurn) & { question: string }
 const initialContext: Context = { underlying: 'NIFTY', exchange: 'nse_fo', expiry: null }
-const suggestions = ['Summarize my portfolio.', 'What is the NIFTY put/call ratio today?', 'Is anything in my portfolio breaching a risk limit?', 'Backtest 2% OTM covered calls on RELIANCE.']
+const suggestions = [
+  { title: 'Portfolio overview', icon: Wallet, question: 'Summarize my portfolio.' },
+  { title: 'Options activity', icon: ChartCandlestick, question: 'What is the NIFTY put/call ratio today?' },
+  { title: 'Risk check', icon: ShieldCheck, question: 'Is anything in my portfolio breaching a risk limit?' },
+  { title: 'Strategy backtest', icon: FlaskConical, question: 'Backtest 2% OTM covered calls on RELIANCE.' },
+]
 
 const count = (value: number | null) => value == null ? 'Unavailable' : value.toLocaleString('en-IN', { maximumFractionDigits: 2 })
 const timestamp = (value: string) => new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true })
@@ -350,6 +356,7 @@ export default function OptionsChat() {
   const [previousTopic, setPreviousTopic] = useState<'ranking' | 'analytics' | null>(null)
   const [pinnedScope, setPinnedScope] = useState<PinnedScope | null>(null)
   const questionInput = useRef<HTMLTextAreaElement>(null)
+  const history = useRef<HTMLDialogElement>(null)
   const [resolvedScope, setResolvedScope] = useState<ConcreteScope | null>(null)
   const [context, setContext] = useState<Context>(initialContext)
   const [status, setStatus] = useState<AgentStatus | null>(null)
@@ -360,6 +367,7 @@ export default function OptionsChat() {
   const [historyError, setHistoryError] = useState('')
   const [question, setQuestion] = useState('')
   const [busy, setBusy] = useState(false)
+  const [pendingQuestion, setPendingQuestion] = useState('')
   const [error, setError] = useState('')
   const [scopeChangeConflict, setScopeChangeConflict] = useState(false)
 
@@ -438,7 +446,7 @@ export default function OptionsChat() {
   }, [loadSessions])
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    if (turns.length || busy) bottom.current?.scrollIntoView({ block: 'nearest' })
   }, [turns, busy])
 
   function resetConversationState(clearQuestion: boolean) {
@@ -475,6 +483,7 @@ export default function OptionsChat() {
   function startNewChat() {
     setPolicyRevision(undefined)
     resetConversationState(false)
+    questionInput.current?.focus()
   }
 
   async function openSession(id: string) {
@@ -519,6 +528,7 @@ export default function OptionsChat() {
     const controller = new AbortController()
     chatAbort.current = controller
     setChatStage('Understanding your question…')
+    setPendingQuestion(resumeIndex === undefined ? trimmed : '')
     setBusy(true)
     setError('')
     setScopeChangeConflict(false)
@@ -633,42 +643,43 @@ export default function OptionsChat() {
 
   return (
     <div className="ai-chat">
-      <section className="panel ai-chat-main" aria-label="Trading and portfolio conversation">
+      <section className="ai-chat-main" aria-label="Trading and portfolio conversation">
         <header className="ai-chat-header">
-          <div>
+          <div className="chat-heading">
             <h1>AI chat</h1>
-            <p>One chat for options, your portfolio, risk and strategies.</p>
+            <span title="The assistant cannot place orders"><ShieldCheck size={14} aria-hidden="true"/> Read only</span>
           </div>
           <div className="ai-chat-header-actions">
-            {turns.length > 0 && <button type="button" disabled={busy} onClick={startNewChat}>New chat</button>}
-            <span className="badge"><ShieldCheck size={13} /> Read only</span>
+            <button type="button" aria-label="Chat history" aria-haspopup="dialog" onClick={() => history.current?.showModal()}>
+              <History size={16} aria-hidden="true"/><span>History</span>
+            </button>
+            <button type="button" disabled={busy} onClick={startNewChat}><Plus size={16} aria-hidden="true"/>New chat</button>
           </div>
         </header>
 
-        {status && !status.mcp_ready && (
-          <div className="options-setup-note" role="status">
-            <b>The AI chat is temporarily unavailable.</b>
-            <p>The data service is not ready. Ask the server operator to check the service configuration.</p>
-          </div>
-        )}
-
-        {status && !status.model_configured && (
-          <div className="options-setup-note" role="status">
-            <b>AI replies need server configuration.</b>
-            <p>{status.setup_error || `Add ${status.api_key_env} to the server configuration and restart the backend.`}</p>
-          </div>
-        )}
-
         <div className="options-messages" role="log" aria-label="Conversation messages" aria-live="polite">
-          {!turns.length && (
+          {status && !status.mcp_ready && (
+            <div className="options-setup-note" role="status">
+              <b>The AI chat is temporarily unavailable.</b>
+              <p>The data service is not ready. Ask the server operator to check the service configuration.</p>
+            </div>
+          )}
+          {status && !status.model_configured && (
+            <div className="options-setup-note" role="status">
+              <b>AI replies need server configuration.</b>
+              <p>{status.setup_error || `Add ${status.api_key_env} to the server configuration and restart the backend.`}</p>
+            </div>
+          )}
+          {!turns.length && !busy && (
             <div className="options-chat-welcome">
-              <span className="options-chat-symbol"><MessageCircle size={26} /></span>
-              <h2>What would you like to know?</h2>
-              <p>Ask in your own words. The right specialist answers automatically.</p>
+              <span className="options-chat-symbol"><BrandMark/></span>
+              <h2>NeoDesk AI</h2>
+              <p>Ask about your holdings, explore options or test a strategy.</p>
               <div className="options-suggestions">
-                {suggestions.map(s => (
-                  <button key={s} type="button" disabled={!canAsk} onClick={() => { setQuestion(s); void ask(s) }}>
-                    {s}<span>↗</span>
+                {suggestions.map(({ title, question: prompt, icon: Icon }) => (
+                  <button key={title} type="button" disabled={!canAsk} onClick={() => { setQuestion(prompt); void ask(prompt) }}>
+                    <strong><Icon size={17} aria-hidden="true"/>{title}<ArrowUpRight size={16} aria-hidden="true"/></strong>
+                    <span>{prompt}</span>
                   </button>
                 ))}
               </div>
@@ -715,7 +726,10 @@ export default function OptionsChat() {
             </div>
           ))}
 
-          {busy && <p className="options-thinking" role="status">{chatStage || 'Working on it…'} <button type="button" onClick={() => chatAbort.current?.abort()}>Stop</button></p>}
+          {busy && <div className="options-turn">
+            {pendingQuestion && <div className="options-message options-user"><p>{pendingQuestion}</p></div>}
+            <p className="options-thinking" role="status">{chatStage || 'Working on it…'} <button type="button" onClick={() => chatAbort.current?.abort()}>Stop</button></p>
+          </div>}
           <div ref={bottom} />
         </div>
 
@@ -738,7 +752,7 @@ export default function OptionsChat() {
             <textarea
               id="options-question"
               ref={questionInput}
-              value={question}
+              value={busy && pendingQuestion ? '' : question}
               maxLength={2000}
               rows={2}
               disabled={busy}
@@ -749,18 +763,26 @@ export default function OptionsChat() {
                   if (canAsk && question.trim()) void ask(question)
                 }
               }}
-              placeholder="Ask about options, your portfolio, risk or a strategy…"
+              placeholder="Ask NeoDesk AI…"
             />
-            <button type="submit" className="primary" aria-label="Send question" disabled={!canAsk || !question.trim()}>
-              <Send size={17} />
+          </div>
+          <div className="composer-footer">
+            <small><kbd>Enter</kbd> to send <span>· Shift + Enter for a new line</span></small>
+            <button type="submit" className="chat-send" aria-label="Send question" disabled={!canAsk || !question.trim()}>
+              <ArrowUp size={19} aria-hidden="true"/>
             </button>
           </div>
-          <small>Enter to send · Shift+Enter for a new line · Read-only: no orders are placed.</small>
         </form>
       </section>
 
-      <ChatHistory sessions={sessions} activeId={sessionId} busy={busy} error={historyError}
-        onOpen={id => void openSession(id)} onNew={startNewChat} onDelete={id => void deleteSession(id)} />
+      <dialog className="history-dialog" ref={history} aria-label="Chat history"
+        onClick={event => { if (event.target === event.currentTarget) history.current?.close() }}>
+        <ChatHistory sessions={sessions} activeId={sessionId} busy={busy} error={historyError}
+          onClose={() => history.current?.close()}
+          onOpen={id => { history.current?.close(); void openSession(id) }}
+          onNew={() => { history.current?.close(); startNewChat() }}
+          onDelete={id => void deleteSession(id)} />
+      </dialog>
     </div>
   )
 }
