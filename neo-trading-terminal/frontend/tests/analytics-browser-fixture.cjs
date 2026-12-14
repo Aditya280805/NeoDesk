@@ -48,7 +48,12 @@ const root = path.resolve(__dirname, '../out')
   try {
     await page.goto(origin + '/options-chat/')
     const panel = page.getByRole('region', { name: 'Trading and portfolio conversation' })
-    await panel.getByRole('heading', { name: 'Conversation', exact: true }).waitFor()
+    await panel.getByRole('heading', { name: 'AI chat', exact: true }).waitFor()
+    await panel.getByRole('heading', { name: 'NeoDesk AI' }).waitFor()
+    await panel.getByRole('button', { name: 'Chat history' }).click()
+    await page.getByRole('dialog', { name: 'Chat history' }).getByLabel('Search chats').waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog', { name: 'Chat history' }).waitFor({ state: 'hidden' })
     await panel.getByLabel('Your question', { exact: true }).fill('Analyze the synthetic scenario')
     await panel.getByText('Optional historical inputs', { exact: true }).click()
     const imported = { context: { underlying: 'NIFTY', exchange: 'nse_fo', expiry: null }, provenance: 'Synthetic browser fixture', licence: 'Testing only', observed_at: now, return_dates: [now], cash_flow_adjusted_returns: [.01] }

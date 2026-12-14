@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Plus, Search, Trash2, X } from 'lucide-react'
 import { groupSessions, topicLabel, type ChatSessionSummary } from '@/lib/chatSessions'
 
 type Props = {
@@ -8,10 +9,11 @@ type Props = {
   error: string
   onOpen: (id: string) => void
   onNew: () => void
+  onClose: () => void
   onDelete: (id: string) => void
 }
 
-export default function ChatHistory({ sessions, activeId, busy, error, onOpen, onNew, onDelete }: Props) {
+export default function ChatHistory({ sessions, activeId, busy, error, onOpen, onNew, onClose, onDelete }: Props) {
   const [query, setQuery] = useState('')
   const [confirming, setConfirming] = useState<string | null>(null)
   const [now] = useState(() => Date.now())
@@ -19,15 +21,16 @@ export default function ChatHistory({ sessions, activeId, busy, error, onOpen, o
 
   return (
     <aside className="chat-history" aria-label="Chat history">
-      <button type="button" className="chat-history-new primary" disabled={busy} onClick={onNew}>+ New chat</button>
-      <input
-        className="chat-history-search"
-        type="search"
-        value={query}
-        placeholder="Search chats"
-        aria-label="Search chats"
-        onChange={e => setQuery(e.target.value)}
-      />
+      <div className="chat-history-heading">
+        <h2>Chat history</h2>
+        <button type="button" aria-label="Close history" onClick={onClose}><X size={18}/></button>
+      </div>
+      <button type="button" className="chat-history-new" disabled={busy} onClick={onNew}><Plus size={16}/>New chat</button>
+      <div className="chat-history-search">
+        <Search size={16} aria-hidden="true"/>
+        <input type="search" value={query} placeholder="Search chats" aria-label="Search chats"
+          onChange={e => setQuery(e.target.value)} />
+      </div>
       <nav className="chat-history-list">
         {error && <p className="chat-history-empty">{error}</p>}
         {!error && sessions === null && <p className="chat-history-empty">Loading chats…</p>}
@@ -51,7 +54,7 @@ export default function ChatHistory({ sessions, activeId, busy, error, onOpen, o
                       <span className="chat-history-title">{s.title}</span>
                       <span className="chat-history-topics">{s.scopes.filter(t => t !== 'clarify').map(topicLabel).join(' · ') || 'Chat'}</span>
                     </button>
-                    <button type="button" className="chat-history-delete" aria-label={`Delete chat: ${s.title}`} disabled={busy} onClick={() => setConfirming(s.id)}>×</button>
+                    <button type="button" className="chat-history-delete" aria-label={`Delete chat: ${s.title}`} disabled={busy} onClick={() => setConfirming(s.id)}><Trash2 size={15}/></button>
                   </>}
                 </li>
               ))}

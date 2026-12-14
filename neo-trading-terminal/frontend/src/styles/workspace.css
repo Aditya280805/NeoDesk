@@ -8,7 +8,7 @@ body { font-family: var(--font-sans, "Segoe UI", sans-serif); }
 .sidebar { overflow-y: auto; }
 .sidebar .brand { margin-bottom: 24px; }
 .workspace-nav-group { display: grid; gap: 2px; margin-bottom: 12px; }
-.workspace-nav-group p { margin: 0 12px 3px; color: var(--muted); font-size: 11px; font-weight: 650; }
+.workspace-nav-group p { margin: 0 12px 3px; color: var(--body-text); font-size: 12px; font-weight: 650; letter-spacing: .025em; }
 .sidebar .workspace-nav-group a,
 .workspace-menu .workspace-nav-group a {
   display: flex; align-items: center; gap: 10px; padding: 9px 12px;
@@ -117,12 +117,17 @@ body { font-family: var(--font-sans, "Segoe UI", sans-serif); }
   letter-spacing: -1.9px; line-height: 1.1; margin: 0 10px 30px;
 }
 .app-shell .sidebar { background: var(--bg); }
-.app-shell .sidebar nav a { border: 0; font-size: 13px; }
-.app-shell .sidebar nav a.selected, .workspace-menu nav a.selected {
+.app-shell :is(.sidebar, .workspace-menu) .workspace-nav-group a {
+  font-size: 14px; font-weight: 580; letter-spacing: -.01em;
+  color: var(--text); border: 0;
+}
+.app-shell :is(.sidebar, .workspace-menu) .workspace-nav-group a:not(.selected) svg { color: var(--body-text); }
+.app-shell :is(.sidebar, .workspace-menu) .workspace-nav-group a:hover { background: var(--panel-hover); }
+.app-shell :is(.sidebar, .workspace-menu) .workspace-nav-group a.selected {
   background: var(--accent-dim); color: var(--accent); font-weight: 650;
   box-shadow: inset 2px 0 var(--accent);
 }
-.workspace-nav-group p { letter-spacing: .03em; font-weight: 500; }
+
 .app-shell .topbar { background: var(--bg); }
 .app-shell .ticker-bar { min-width: 0; }
 .index-readout {
@@ -130,12 +135,6 @@ body { font-family: var(--font-sans, "Segoe UI", sans-serif); }
   padding: 2px 12px 2px 4px; border-right: 1px solid var(--line);
 }
 .index-readout > span:first-child, .index-readout > span:nth-child(2) { color: var(--text); }
-.app-shell .live-notice {
-  color: var(--red); background: color-mix(in srgb, var(--red) 6%,var(--bg));
-  border: 0; border-left: 2px solid var(--red); border-radius: 0;
-  padding: 8px 12px; font-size: 12px; justify-content: flex-start;
-}
-.app-shell .topbar.live-mode { border-bottom: 1px solid var(--line); }
 .app-shell .market-primary-link, .app-shell .primary {
   background: var(--action); color: #fff; border-color: var(--action); border-radius: 999px;
 }
@@ -241,15 +240,6 @@ body { font-family: var(--font-sans, "Segoe UI", sans-serif); }
 .app-shell .topbar {
   min-height: 50px;
   padding-block: 6px;
-}
-.app-shell .topbar .live-btn.selected, .app-shell .topbar .danger {
-  background: color-mix(in srgb, var(--red) 10%, var(--panel));
-  color: var(--red); border: 1px solid color-mix(in srgb, var(--red) 40%, var(--line));
-}
-.app-shell .topbar .mode-pills button.selected:not(.live-btn) { color: var(--text); }
-.light .app-shell .live-notice {
-  color: var(--red); background: color-mix(in srgb, var(--red) 6%, var(--bg));
-  border-color: var(--red);
 }
 .app-shell .option-chain-panel .primary { background: var(--text); color: var(--bg); }
 .app-shell .stocks-page .exchange-segments button.active { background: var(--text); color: var(--bg); }
@@ -538,13 +528,6 @@ body { font-family: var(--font-sans, "Segoe UI", sans-serif); }
   border-bottom: 1px solid var(--line);
 }
 .light .app-shell .topbar-status { color: var(--body-text); }
-.light .app-shell .mode-pills { background: var(--surface); border-radius: 999px; }
-.light .app-shell .mode-pills button { border-radius: 999px; }
-.light .app-shell .topbar .mode-pills button.selected:not(.live-btn) {
-  background: var(--panel);
-  color: var(--accent);
-  box-shadow: 0 1px 4px #1b4b8f20;
-}
 .light :is(.app-shell .sidebar, .workspace-menu) nav a.selected { box-shadow: none; }
 .light .app-shell .account-avatar { background: var(--accent-dim); color: var(--accent); flex-shrink: 0; }
 .app-shell .sidebar-bottom > div:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -589,7 +572,7 @@ body { font-family: var(--font-sans, "Segoe UI", sans-serif); }
 .app-shell .workstation-metrics .metric-label { font-size: 12px; }
 .app-shell .trading-layout .panel { border-radius: 14px; }
 .app-shell .trading-layout .ticket { background: var(--panel); border-radius: 14px; }
-.light .app-shell .demo-banner:not(.live-notice) { background: #edf4ff; color: #234570; border-color: #d0def4; }
+.light .app-shell .demo-banner { background: #edf4ff; color: #234570; border-color: #d0def4; }
 @media (max-width: 767px) {
   .app-shell .workspace-brand { font-size: 21px; gap: 4px; }
   .workspace-brand svg { width: 25px; height: 27px; }
@@ -625,7 +608,6 @@ body { font-family: var(--font-sans, "Segoe UI", sans-serif); }
 .app-shell .page-heading p { color: var(--body-text); }
 .app-shell :is(.page-heading, .stocks-heading) { border-bottom: 0; }
 .app-shell :is(.panel, .op-panel, .index-card) { border-radius: 14px; }
-.app-shell .ai-chat-header h1 { font-size: 20px; font-weight: 600; letter-spacing: -.035em; }
 
 .app-shell .stocks-page .market-list-panel,
 .app-shell .option-chain-panel {
@@ -743,4 +725,90 @@ body { font-family: var(--font-sans, "Segoe UI", sans-serif); }
     animation: workspace-enter 280ms var(--workspace-ease) both;
   }
   @keyframes workspace-page-out { to { opacity: 0; translate: 0 -5px; } }
+}
+
+/* Account selection and live order control */
+.app-shell .topbar { min-height: 62px; }
+.app-shell .topbar-actions { gap: 12px; }
+.account-switch {
+  display: flex; align-items: stretch; padding: 3px; gap: 2px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+}
+.app-shell .account-switch button, .app-shell .topbar .order-switch {
+  display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+  font: inherit; font-size: 13px; letter-spacing: -.01em; font-weight: 580;
+  border: 1px solid transparent; background: transparent; color: var(--body-text);
+  padding: 6px 12px; border-radius: 7px; min-height: 32px;
+  transition: color .16s, background-color .16s, box-shadow .16s;
+}
+.app-shell .account-switch button:hover { color: var(--text); background: var(--panel-hover); }
+.app-shell .account-switch button[aria-pressed=true] {
+  color: var(--text); background: var(--panel); border-color: var(--line);
+  box-shadow: 0 1px 3px #081b3812;
+}
+.account-switch button span { margin-left: -4px; }
+.account-switch button[aria-pressed=true] svg { color: var(--accent); }
+.account-switch button[aria-pressed=true] span { color: var(--red); }
+.app-shell .topbar .order-switch {
+  color: var(--text); border-color: var(--line); background: var(--panel); min-height: 38px;
+}
+.order-switch svg { color: var(--red); }
+.app-shell .topbar .order-switch[data-stopped=true] { border-color: var(--red); }
+.app-shell .topbar .order-switch:hover { color: var(--red); background: color-mix(in srgb, var(--red) 6%, var(--panel)); }
+@media (min-width: 768px) and (max-width: 1000px) {
+  .app-shell .topbar-status :is(.top-separator, .muted) { display: none; }
+  .app-shell .topbar { padding-inline: 12px; gap: 6px; }
+}
+@media (max-width: 940px) {
+  .app-shell .topbar-actions { gap: 6px; }
+  .app-shell .account-switch button, .app-shell .topbar .order-switch { padding-inline: 8px; gap: 5px; font-size: 12px; }
+  .account-switch button span { margin-left: -2px; }
+}
+@media (max-width: 767px) {
+  .app-shell .topbar-actions { flex-wrap: nowrap; }
+  .app-shell .account-switch { margin-right: auto; }
+  .app-shell .account-switch button { min-height: 36px; }
+  .app-shell .topbar .order-switch { min-height: 42px; }
+}
+@media (max-width: 390px), (min-width: 768px) and (max-width: 820px) {
+  .app-shell .account-switch svg { display: none; }
+}
+@media (max-width: 355px) {
+  .app-shell .topbar { padding-inline: 8px; }
+  .app-shell .topbar-actions { gap: 3px; }
+  .app-shell .account-switch button, .app-shell .topbar .order-switch { padding-inline: 5px; }
+}
+
+/* Both account types share the same order rows, including in a narrow split view. */
+.order-empty { padding: 36px 16px; display: grid; justify-items: center; gap: 10px; color: var(--body-text); font-size: 13px; }
+.order-book { container-type: inline-size; }
+.app-shell .order-book table { font-variant-numeric: tabular-nums; white-space: normal; }
+.app-shell .order-book :is(th, td) { padding: 13px clamp(10px, 2cqi, 20px); text-align: left; color: var(--text); font-size: 13px; }
+.app-shell .order-book th { background: var(--surface); color: var(--body-text); font-size: 12px; letter-spacing: 0; font-weight: 580; }
+.app-shell .order-book :is(th:nth-child(3), .order-price, .order-action) { text-align: right; }
+.order-book small { display: block; font-size: 11px; color: var(--body-text); margin-top: 3px; }
+.order-instrument { overflow-wrap: anywhere; max-width: 22cqi; }
+.order-side strong { font-size: 12px; }
+.order-side [data-side=BUY] { color: var(--green); }
+.order-side [data-side=SELL] { color: var(--red); }
+.order-state span { display: flex; align-items: center; gap: 7px; text-transform: capitalize; }
+.order-state span::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.order-state :is([data-status=OPEN],[data-status*=PENDING])::before { background: var(--accent); }
+.order-state :is([data-status=FILLED],[data-status=COMPLETE],[data-status=COMPLETED])::before { background: var(--green); }
+.order-state [data-status=REJECTED]::before { background: var(--red); }
+.app-shell .order-action button { background: transparent; padding: 7px 12px; font-size: 12px; }
+.app-shell .order-action button:hover { color: var(--red); border-color: var(--red); }
+@container (max-width: 620px) {
+  .order-book thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  .order-book :is(table, tbody) { display: block; }
+  .order-book tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 9px;
+    padding: 16px; align-items: center; border-bottom: 1px solid var(--line);
+  }
+  .app-shell .order-book td { border: 0; padding: 0; max-width: none; }
+  .app-shell .order-book .order-side { text-align: right; }
+  .app-shell .order-book .order-price { grid-column: 2; grid-row: 2; }
+  .order-action:empty { display: none; }
+  .order-action { grid-column: 2; }
+  .app-shell .order-action button { min-height: 40px; }
 }

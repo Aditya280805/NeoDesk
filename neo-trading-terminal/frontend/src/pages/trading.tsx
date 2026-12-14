@@ -1,3 +1,4 @@
+import OrderBook, { type BookOrder } from '@/components/OrderBook'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/router'
 import InstrumentPicker from '@/components/InstrumentPicker'
@@ -7,16 +8,6 @@ import { useQuotes } from '@/lib/useQuotes'
 import { useTerminal } from '@/components/Layout'
 import { useMarketStore } from '@/stores/marketStore'
 import BrokerPortfolio from '@/components/BrokerPortfolio'
-
-type Order = {
-  id: string
-  symbol: string
-  side: string
-  quantity: number
-  status: string
-  fill_price: number | null
-  limit_price: number | null
-}
 
 type Account = {
   initial: number
@@ -37,7 +28,7 @@ type Account = {
     pnl: number | null
     kind: string
   }[]
-  orders: Order[]
+  orders: BookOrder[]
 }
 
 export default function Trading() {
@@ -257,57 +248,14 @@ function PaperTrading() {
               <h2>Order book</h2>
               {tradingMode === 'PAPER' && <button onClick={reset}>Reset account</button>}
             </div>
-            <div className="table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>INSTRUMENT</th>
-                    <th>SIDE / QTY</th>
-                    <th>PRICE</th>
-                    <th>STATUS</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {account?.orders.map(o => (
-                    <tr key={o.id}>
-                      <td>
-                        <strong>{o.symbol}</strong>
-                        <small className="instrument-name">{o.id}</small>
-                      </td>
-                      <td>
-                        <span className={o.side === 'BUY' ? 'positive' : 'negative'}>{o.side}</span> · {o.quantity}
-                      </td>
-                      <td className="numeric">
-                        {o.fill_price != null || o.limit_price != null
-                          ? money((o.fill_price ?? o.limit_price ?? 0) / 100)
-                          : '—'}
-                      </td>
-                      <td>
-                        <span className="tag">{o.status}</span>
-                      </td>
-                      <td>
-                        {o.status === 'OPEN' && (
-                          <button
-                            onClick={async () => {
-                              try {
-                                await api(`${endpoint}/orders/${o.id}`, 'DELETE')
-                                await refresh()
-                              } catch (e) {
-                                setError(failure(e))
-                              }
-                            }}
-                          >
-                            Cancel
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {!account?.orders.length && <div className="empty-state">No orders yet.</div>}
+            <OrderBook orders={account?.orders ?? []} account="paper" onCancel={async id => {
+              try {
+                await api(endpoint + '/orders/' + encodeURIComponent(id), 'DELETE')
+                await refresh()
+              } catch (e) {
+                setError(failure(e))
+              }
+            }}/>
           </section>
           <p className="fine-print">
             Futures collateral: {money(account?.futures_margin ?? 0)}. The simulator reserves 20% of entry notional. Unrealized gains do not increase available cash. Losses can exceed collateral; daily settlement and forced liquidation are not simulated. Close derivatives before expiry.

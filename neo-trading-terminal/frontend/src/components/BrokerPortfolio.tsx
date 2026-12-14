@@ -1,3 +1,4 @@
+import OrderBook, { type BookOrder } from '@/components/OrderBook'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { Wallet } from 'lucide-react'
@@ -28,17 +29,6 @@ type Holding = Position & {
   sellable_quantity: number | null
 }
 
-type Order = {
-  quality?: string
-  id: string
-  symbol: string
-  side: 'BUY' | 'SELL' | 'UNKNOWN' | null
-  quantity: number | null
-  status: string
-  fill_price: number | null
-  limit_price: number | null
-}
-
 type Portfolio = {
   quality?: string
   available: number | null
@@ -49,7 +39,7 @@ type Portfolio = {
   realized: number | null
   holdings: Holding[]
   positions: Position[]
-  orders: Order[]
+  orders: BookOrder[]
   synced_at: string
   quality_issues?: Record<string, { code: string; row_id?: string | null; field?: string | null }[]>
   section_errors?: Partial<Record<'holdings' | 'positions' | 'orders' | 'funds', string>>
@@ -258,47 +248,7 @@ export default function BrokerPortfolio() {
             ) : data.section_errors?.[tab] ? (
               <div className="empty-state">This section could not be retrieved from Kotak. Retrying automatically.</div>
             ) : tab === 'orders' ? (
-              <>
-                <div className="table-scroll">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>INSTRUMENT</th>
-                        <th>SIDE / QTY</th>
-                        <th>PRICE</th>
-                        <th>STATUS</th>
-                        <th />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.orders.map((o) => (
-                        <tr key={o.id}>
-                          <td>
-                            {o.symbol}
-                            <small className="instrument-name">
-                              {o.id}
-                              {o.quality === 'partial' && ' · Partial data'}
-                            </small>
-                          </td>
-                          <td>
-                            {o.side ?? 'UNKNOWN'} · {o.quantity ?? 'Unavailable'}
-                          </td>
-                          <td>{money(o.fill_price ?? o.limit_price)}</td>
-                          <td>
-                            <span className="tag">{o.status}</span>
-                          </td>
-                          <td>
-                            {['OPEN', 'PENDING', 'TRIGGER_PENDING'].includes(o.status) && (
-                              <button onClick={() => setCancelling(o.id)}>Cancel</button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {!data.orders.length && <div className="empty-state">No orders returned by Kotak.</div>}
-              </>
+              <OrderBook orders={data.orders} account="kotak" onCancel={setCancelling}/>
             ) : (
               <>
                 <div className="table-scroll">
