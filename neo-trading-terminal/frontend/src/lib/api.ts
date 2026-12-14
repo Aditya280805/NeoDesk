@@ -27,7 +27,15 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     credentials: 'include',
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(120000),
+    signal: AbortSignal.timeout(path === '/session' || path === '/status' ? 8000 : 120000),
+  }).catch((error: unknown) => {
+    if (error instanceof TypeError) {
+      throw new Error('Could not reach the NeoDesk server. Open NeoDesk from the main server and try again.')
+    }
+    if (error instanceof DOMException && error.name === 'TimeoutError') {
+      throw new Error('The NeoDesk server took too long to respond. Please try again.')
+    }
+    throw error
   })
   const data = await response.json().catch(() => {
     throw new Error(`Unexpected server response (${response.status}). Please retry.`)

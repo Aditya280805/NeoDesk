@@ -8,6 +8,7 @@ import '@/styles/options-platform.css'
 import '@/styles/market.css'
 import '@/styles/workspace.css'
 import '@/styles/opportunities.css'
+import '@/styles/appearance.css'
 import type { AppProps } from 'next/app'
 import { Geist, Newsreader } from 'next/font/google'
 import Layout from '@/components/Layout'
@@ -18,7 +19,7 @@ const newsreader = Newsreader({ subsets: ['latin'], display: 'swap' })
 
 export default function App({ Component, pageProps }: AppProps) {
   return (
-    <ThemeProvider attribute="class" defaultTheme="dark">
+    <ThemeProvider attribute="class" defaultTheme="light" disableTransitionOnChange>
       <style jsx global>{`
         :root {
           --font-sans: ${geist.style.fontFamily}, "Segoe UI", sans-serif;

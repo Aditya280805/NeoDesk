@@ -151,25 +151,15 @@ function PaperTrading() {
 
   return (
     <>
-      <div className="page-heading">
+      <div className="page-heading trading-heading">
         <div>
-          <p className="eyebrow">{tradingMode === 'LIVE' ? 'LIVE PORTFOLIO' : 'YOUR PRACTICE PORTFOLIO'}</p>
-          <h1>
-            {tradingMode === 'LIVE' ? 'Live trading' : 'Paper trading'}
-            <span className="accent">.</span>
-          </h1>
-          <p>
-            {tradingMode === 'LIVE'
-              ? 'Real money execution.'
-              : `${money(account?.initial ?? 100000)} initial capital · stocks, long options and futures.`}
-          </p>
+          <h1>Paper trading</h1>
+          <p>Practise with {money(account?.initial ?? 100000)} in virtual funds.</p>
         </div>
-        <span className={`badge ${tradingMode === 'LIVE' ? 'amber' : ''}`}>
-          {tradingMode === 'LIVE' ? 'LIVE MARKET EXECUTION' : 'SIMULATED EXECUTION'}
-        </span>
+        <span className="badge">Simulated execution</span>
       </div>
 
-      <div className="metrics workstation-metrics">
+      <section className="metrics workstation-metrics" aria-label="Paper account summary">
         <div className="metric">
           <span className="metric-label">Account equity</span>
           <strong>{account?.equity == null ? '—' : money(account.equity)}</strong>
@@ -179,28 +169,18 @@ function PaperTrading() {
           <strong>{account?.available == null ? '—' : money(account.available)}</strong>
         </div>
         <div className="metric pnl-card">
-          <div className="metric-header">
-            <span className="metric-label">Realized P&L</span>
-            <span className={`pnl-badge ${realizedPnl >= 0 ? 'positive' : 'negative'}`}>
-              {realizedPnl >= 0 ? '+' : ''}{money(realizedPnl)}
-            </span>
-          </div>
+          <span className="metric-label">Realized P&L</span>
           <strong className={realizedPnl >= 0 ? 'positive' : 'negative'}>
             {money(realizedPnl)}
           </strong>
         </div>
         <div className="metric pnl-card">
-          <div className="metric-header">
-            <span className="metric-label">Unrealized P&L</span>
-            <span className={`pnl-badge ${unrealizedPnl >= 0 ? 'positive' : 'negative'}`}>
-              {unrealizedPnl >= 0 ? '+' : ''}{money(unrealizedPnl)}
-            </span>
-          </div>
+          <span className="metric-label">Unrealized P&L</span>
           <strong className={unrealizedPnl >= 0 ? 'positive' : 'negative'}>
             {money(unrealizedPnl)}
           </strong>
         </div>
-      </div>
+      </section>
 
       {(error || quoteError || account?.valuation_error) && (
         <p className="error">{error || quoteError || account?.valuation_error}</p>

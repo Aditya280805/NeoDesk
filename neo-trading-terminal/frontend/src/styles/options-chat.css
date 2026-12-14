@@ -189,7 +189,7 @@
 .composer-input{display:flex;align-items:flex-end;gap:9px;border:1px solid var(--line);border-radius:12px;padding:6px 6px 6px 12px;background:var(--bg)}
 .composer-input:focus-within{border-color:var(--accent)}
 .ai-chat .options-composer textarea{border:0;background:transparent;min-height:44px;resize:none;padding:8px 0;outline:none}
-.ai-chat .options-composer textarea:focus{outline:none}
+.ai-chat .options-composer textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .ai-chat .options-composer>small{text-align:center}
 .market-chip{position:relative}
 .market-chip-button{font-size:11.5px;padding:4px 10px;min-height:0;border-radius:999px}

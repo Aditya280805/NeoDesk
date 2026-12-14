@@ -6,7 +6,7 @@ const path = require('node:path')
 test('light theme uses the supplied Wealthh palette and dark mode uses graphite', () => {
   const css = fs.readFileSync(path.join(__dirname, '../src/styles/globals.css'), 'utf8')
   const light = css.match(/:root\s*\{([^}]+)\}/)[1]
-  const dark = css.match(/html\.dark, \.auth-page\s*\{([^}]+)\}/)[1]
+  const dark = css.match(/html\.dark\s*\{([^}]+)\}/)[1]
   assert.match(light, /--ink:\s*#0e2038/i)
   assert.match(light, /--bg:\s*#ffffff/i)
   assert.match(light, /--line:\s*#dbe2ee/i)

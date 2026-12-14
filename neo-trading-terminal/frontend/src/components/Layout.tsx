@@ -1,12 +1,15 @@
 import Head from 'next/head'
 import Link from 'next/link'
+import { flushSync } from 'react-dom'
 import { useRouter } from 'next/router'
 import { createContext, ReactNode, useContext, useEffect, useRef, useState } from 'react'
-import { Target, Activity, BarChart3, FlaskConical, Link2, LogOut, Wallet, Moon, Sun, MessageCircle } from 'lucide-react'
+import { Target, Activity, BarChart3, FlaskConical, Link2, LogOut, Wallet, MessageCircle, Menu, Settings } from 'lucide-react'
 import { api, failure, clearLegacyAuthToken, Status, User } from '@/lib/api'
 import { useMarketStore } from '@/stores/marketStore'
-import { useTheme } from 'next-themes'
+import ThemeToggle from '@/components/ThemeToggle'
 import LoginScreen from '@/components/LoginScreen'
+import { Wordmark } from '@/components/PublicLink'
+import { transitionBetweenViews } from '@/lib/viewTransition'
 import { wsService } from '@/services/ws'
 import IndexTickerStrip from '@/components/IndexTickerStrip'
 import OrderDrawer from '@/components/OrderDrawer'
@@ -15,7 +18,7 @@ const Terminal = createContext<{status:Status|null;refresh:()=>Promise<void>;use
 export const useTerminal = () => useContext(Terminal)
 
 const routes = [
-  ['/', 'Overview', BarChart3],
+  ['/dashboard/', 'Overview', BarChart3],
   ['/stocks/', 'Stocks', BarChart3],
   ['/indices/', 'Indices & F&O', Activity],
   ['/options/', 'Option chain', Activity],
@@ -23,7 +26,8 @@ const routes = [
   ['/strategies/', 'Strategy lab', FlaskConical],
   ['/options-chat/', 'AI chat', MessageCircle],
   ['/trading/', 'Portfolio', Wallet],
-  ['/connections/', 'Connections', Link2]
+  ['/connections/', 'Connections', Link2],
+  ['/settings/', 'Settings', Settings]
 ] as const
 const routeGroups = [
   { label: 'Markets', links: routes.slice(0, 4) },
@@ -32,13 +36,20 @@ const routeGroups = [
   { label: 'Account', links: routes.slice(7) },
 ]
 
-function WorkspaceNav({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function WorkspaceNav({ onNavigate }: { onNavigate?: () => void }) {
+  const router = useRouter()
+  const { pathname } = router
   return <nav aria-label="Workspace">
     {routeGroups.map(({ label, links }) => <div className="workspace-nav-group" key={label}>
       <p>{label}</p>
       {links.map(([url, name, Icon]) => {
         const selected = pathname === url || pathname + '/' === url
-        return <Link key={url} href={url} className={selected ? 'selected' : ''} aria-current={selected ? 'page' : undefined} onClick={onNavigate}>
+        return <Link key={url} href={url} className={selected ? 'selected' : ''} aria-current={selected ? 'page' : undefined} onNavigate={event => {
+          onNavigate?.()
+          if (selected || !CSS.supports('selector(:active-view-transition-type(workspace-navigation))')) return
+          event.preventDefault()
+          void transitionBetweenViews(async () => { await router.push(url) }, 'workspace-navigation')
+        }}>
           <Icon size={17} aria-hidden="true"/>{name}
         </Link>
       })}
@@ -48,15 +59,19 @@ function WorkspaceNav({ pathname, onNavigate }: { pathname: string; onNavigate?:
 
 export default function Layout({children}:{children:ReactNode}){
   const router = useRouter()
+  const landing = router.pathname === '/'
+  const isLogin = router.pathname === '/login'
+  const signup = router.pathname === '/signup'
+  const isAccountPage = isLogin || signup
   const { tradingMode, setTradingMode } = useMarketStore()
-  const { theme, setTheme } = useTheme()
-  const [mounted, setMounted] = useState(false)
   const [session, setSession] = useState<boolean|null>(null)
   const [user, setUser] = useState<User|null>(null)
   const [status, setStatus] = useState<Status|null>(null)
   const [error, setError] = useState('')
   const [loginMessage, setLoginMessage] = useState('')
   const restored = useRef(false)
+  const signingIn = useRef(false)
+  const sessionVersion = useRef(0)
   const [stopBusy, setStopBusy] = useState(false)
   const menu = useRef<HTMLDialogElement>(null)
   const menuButton = useRef<HTMLButtonElement>(null)
@@ -100,33 +115,34 @@ export default function Layout({children}:{children:ReactNode}){
     const read = async () => {
       if (running) return
       running = true
+      const version = sessionVersion.current
+      const current = () => active && version === sessionVersion.current
       try {
         const s = await api<{authenticated:boolean;user?:User}>('/session')
-        if (!active) return
-        setMounted(true)
+        if (!current()) return
         if (!s.authenticated || !s.user) {
           setSession(false)
           setUser(null)
           return
         }
-        const next = await api<Status>('/status')
-        if (!active) return
-        if (s.user.email.endsWith('@broker.invalid') && !next.broker_authenticated) {
+        const next = await api<Status>('/status').catch(() => null)
+        if (!current()) return
+        if (s.user.email.endsWith('@broker.invalid') && next && !next.broker_authenticated) {
           setSession(false)
           setLoginMessage('Your Kotak session has expired. Sign in to reconnect your portfolio.')
           return
         }
         setUser(s.user)
-        setStatus(next)
+        if (next) setStatus(next)
+        setLoginMessage('')
         setSession(true)
         if (!restored.current) {
           setTradingMode(s.user.email.endsWith('@broker.invalid') ? 'LIVE' : 'PAPER')
           restored.current = true
         }
       } catch (e) {
-        if (active) {
-          setMounted(true)
-          setSession(false)
+        if (current()) {
+          setSession(previous => previous ?? false)
           setLoginMessage(failure(e))
         }
       } finally {
@@ -157,6 +173,7 @@ export default function Layout({children}:{children:ReactNode}){
   }, [session, user?.id])
 
   async function signedIn(next:User, kotak:boolean, notice=''){
+    sessionVersion.current++
     clearLegacyAuthToken()
     setUser(next)
     setLoginMessage('')
@@ -164,9 +181,16 @@ export default function Layout({children}:{children:ReactNode}){
     restored.current = true
     useMarketStore.setState({quotes:{}, signals:[], riskAlerts:[]})
     setTradingMode(kotak ? 'LIVE' : 'PAPER')
-    await refresh()
-    setSession(true)
-    await router.replace('/trading/')
+    signingIn.current = true
+    try {
+      await transitionBetweenViews(async () => {
+        flushSync(() => setSession(true))
+        await router.replace(kotak ? '/trading/' : '/dashboard/')
+      })
+    } finally {
+      signingIn.current = false
+    }
+    void refresh()
   }
 
   async function logout(){
@@ -176,6 +200,7 @@ export default function Layout({children}:{children:ReactNode}){
       setError(failure(e))
       return
     }
+    sessionVersion.current++
     clearLegacyAuthToken()
     setSession(false)
     setUser(null)
@@ -188,10 +213,16 @@ export default function Layout({children}:{children:ReactNode}){
     await router.replace('/login/')
   }
 
-  const isLogin = router.pathname === '/login'
   useEffect(() => {
-    if (session === true && isLogin) void router.replace('/trading/')
-  }, [session, isLogin, router])
+    if (!router.isReady || landing || signingIn.current) return
+    if (session === true && isAccountPage) {
+      void router.replace(user?.email.endsWith('@broker.invalid') ? '/trading/' : '/dashboard/')
+    } else if (isLogin && router.query.mode === 'signup') {
+      void router.replace('/signup/')
+    } else if (session === false && !isAccountPage) {
+      void router.replace('/login/')
+    }
+  }, [session, landing, isAccountPage, isLogin, router, user])
 
   const brokerUser = user?.email.endsWith('@broker.invalid')
   const name = user?.display_name || 'Your workspace'
@@ -199,18 +230,20 @@ export default function Layout({children}:{children:ReactNode}){
 
   return <Terminal.Provider value={{status, refresh, user}}>
     <Head>
-      <title>{session === true ? 'NeoDesk · Indian markets' : 'Sign in · NeoDesk'}</title>
+      <title>{signup ? 'Create a practice account · NeoDesk' : isLogin ? 'Sign in · NeoDesk' : 'NeoDesk · Indian markets'}</title>
       <meta name="description" content="Connect your Kotak Neo portfolio, explore Indian markets and manage your trades."/>
     </Head>
-    {session !== true ? (
-      <LoginScreen onSignedIn={signedIn} checking={session === null} message={loginMessage}/>
+    {landing ? children : isAccountPage ? (
+      <LoginScreen key={signup ? 'signup' : 'signin'} signup={signup} onSignedIn={signedIn} message={loginMessage}/>
+    ) : session !== true ? (
+      <main className="workspace-loading" role="status">Opening your workspace…</main>
     ) : (
       <div className="app-shell">
         <aside className="sidebar">
-          <Link className="brand" href="/">
-            NeoDesk
+          <Link className="brand workspace-brand" href="/">
+            <Wordmark/>
           </Link>
-          <WorkspaceNav pathname={router.pathname}/>
+          <WorkspaceNav />
           <div className="sidebar-bottom">
             <div className="account-avatar">{initials}</div>
             <div>
@@ -235,16 +268,19 @@ export default function Layout({children}:{children:ReactNode}){
               <h2 id="workspace-menu-title">NeoDesk</h2>
               <button type="button" autoFocus onClick={() => menu.current?.close()}>Close</button>
             </div>
-            <WorkspaceNav pathname={router.pathname} onNavigate={() => menu.current?.close()}/>
+            <WorkspaceNav onNavigate={() => menu.current?.close()}/>
             <button type="button" onClick={() => { menu.current?.close(); void logout() }}>Sign out</button>
           </div>
         </dialog>
         <div className="workspace">
           <header className={`topbar ${tradingMode === 'LIVE' ? 'live-mode' : ''}`}>
-            <button type="button" className="workspace-menu-toggle" ref={menuButton} aria-controls="workspace-menu" aria-expanded={menuOpen} onClick={() => {
+            <button type="button" className="workspace-menu-toggle" ref={menuButton} aria-label="Workspace menu" aria-controls="workspace-menu" aria-expanded={menuOpen} onClick={() => {
               menu.current?.showModal()
               setMenuOpen(true)
-            }}>Menu</button>
+            }}>
+              <Menu size={17} aria-hidden="true"/>
+              <span className="workspace-brand"><Wordmark/></span>
+            </button>
             <div className="topbar-status">
               <span className={`dot ${status?.market_data_source === 'kotak' ? 'green' : 'amber'}`}/>
               {status?.market_data_source === 'kotak' ? (status.market_error ? 'Kotak · quotes unavailable' : 'Kotak · connected') : 'Paper workspace'}
@@ -252,11 +288,7 @@ export default function Layout({children}:{children:ReactNode}){
               <span className="muted">NSE & BSE</span>
             </div>
             <div className="topbar-actions">
-              {mounted && (
-                <button className="icon-button" aria-label="Toggle Theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} style={{ color: 'var(--muted)' }}>
-                  {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-                </button>
-              )}
+              <ThemeToggle/>
               {tradingMode === 'LIVE' && (
                 <button className="danger" onClick={toggleOrders} disabled={stopBusy}>
                   {stopBusy ? 'Updating…' : status?.orders_stopped ? 'Resume orders' : 'Stop orders'}
@@ -269,11 +301,11 @@ export default function Layout({children}:{children:ReactNode}){
             </div>
           </header>
           <div className="ticker-bar"><IndexTickerStrip /></div>
-          <main className="page-content" key={user?.id}>
+          <main className="page-content" id="workspace-content" key={user?.id}>
             {error && <p className="error" role="alert">{error}</p>}
             {status?.market_data_source === 'demo' && (
               <div className="demo-banner">
-                Demo prices are synthetic. <button onClick={() => { setSession(false); setLoginMessage('Sign in with Kotak to connect your real portfolio.') }}>Connect Kotak Neo</button>
+                Demo prices are synthetic. <Link href="/connections/">Connect Kotak Neo</Link>
               </div>
             )}
             {tradingMode === 'LIVE' && (
@@ -281,7 +313,7 @@ export default function Layout({children}:{children:ReactNode}){
                 <strong>Live trading</strong> · Real money at risk
               </div>
             )}
-            {children}
+            <div className="workspace-page" key={router.pathname}>{children}</div>
           </main>
           <footer>
             NeoDesk / Personal trading workspace <span>Exchange data: Kotak Neo · Times shown in IST</span>
