@@ -36,7 +36,7 @@ def _put_quote(put, cutoff, max_age):
 
 
 def _returns(spot, call_strike, put_strike, bid, ask, days):
-    metrics = dict.fromkeys(("net_credit", "floor_pct", "cap_pct", "max_loss_pct", "annualized_net_yield"))
+    metrics = dict.fromkeys(("net_credit", "net_credit_pct", "floor_pct", "cap_pct", "max_loss_pct", "annualized_net_yield"))
     if not (bid and ask):
         return metrics
     with localcontext() as ctx:
@@ -44,7 +44,7 @@ def _returns(spot, call_strike, put_strike, bid, ask, days):
         credit = bid - ask
         floor = (put_strike - spot + credit) / spot * 100
         cap = (call_strike - spot + credit) / spot * 100
-        return dict(net_credit=str(credit), floor_pct=str(floor), cap_pct=str(cap),
+        return dict(net_credit=str(credit), net_credit_pct=str(credit / spot * 100), floor_pct=str(floor), cap_pct=str(cap),
                     max_loss_pct=str(max(Decimal(0), -floor)),
                     annualized_net_yield=str(credit / spot * 100 * 365 / days) if days else None)
 

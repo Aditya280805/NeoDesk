@@ -43,6 +43,8 @@ def _filter_value(key, value):
 
 
 def _cutoff(run):
+    if run.get("session_date"):
+        return run["session_date"]
     return datetime.fromisoformat(run["input_cutoff"]).astimezone(IST).strftime("%d %b %Y, %H:%M:%S")
 
 
@@ -75,7 +77,7 @@ def assert_numbers_grounded(answer: str, result: dict) -> list[str]:
             allowed.add(str(metrics["put_strike"]))
         for key in ("gross_premium_yield_pct", "annualized_yield_pct", "if_called_return_pct",
                     "risk_adjusted_yield", "downside_cushion_pct", "prob_called", "iv", "liquidity_score",
-                    "annualized_net_yield", "net_credit", "floor_pct", "cap_pct", "max_loss_pct"):
+                    "annualized_net_yield", "net_credit_pct", "net_credit", "floor_pct", "cap_pct", "max_loss_pct"):
             if metrics.get(key) is not None:
                 allowed.add(_display(metrics, key).rstrip("%"))
     return [token for token in re.findall(r"[-+]?\d+(?:\.\d+)?", answer) if token not in allowed]
@@ -102,6 +104,9 @@ def _ranking_body(query, result):
         return f"No completed {'Collar' if collar else 'Covered Call'} ranking is available for {metric}."
     coverage = run["coverage"]
     status = STATE.get(result["ranking_state"], "Current ranking freshness is unavailable.")
+    historical = result["ranking_state"] == "historical_close"
+    if historical:
+        status = "Historical NSE closing prices only. Live quotes, spreads and depth are unavailable."
     lines = [status.replace("eligible calls", "eligible collars") if collar else status,
              f"Saved as of {_cutoff(run)} IST. {coverage.get('ranked', 'Unknown')} of "
              f"{coverage.get('candidates', 'unknown')} candidates ranked, "
@@ -130,14 +135,18 @@ def _ranking_body(query, result):
                  _display(metrics, query.sort_by)]
         for key, label in (("annualized_yield_pct", "annualized yield"), ("downside_cushion_pct", "cushion"),
                            ("prob_called", "risk-neutral ITM probability"), ("iv", "IV"), ("liquidity_score", "liquidity")):
-            if key != query.sort_by:
+            if key != query.sort_by and (not historical or metrics.get(key) is not None):
                 facts.append(f"{label} {_display(metrics, key)}")
         reason = metrics.get("iv_reason") or metrics.get("reason")
         if reason:
             facts.append(reason.replace("_", " "))
         facts.extend(flag.replace("_", " ") for flag in row["flags"])
         lines.append(", ".join(facts) + ".")
-    if rows and collar:
+    if rows and historical:
+        lines.append("Compare closing prices before costs. Check current quotes and trading restrictions before acting.")
+        if collar:
+            lines.append("Each call is paired with the nearest traded put at or below the stock close.")
+    elif rows and collar:
         lines.append("Floor and cap are expiry returns before costs. Net yield uses the saved call bid and put ask.")
     elif rows:
         lines.append("Simple annualization scales the observed premium yield to a year. The model excludes dividends.")
@@ -147,6 +156,7 @@ def _ranking_body(query, result):
 def _collar_row(row):
     m = row["metrics"]
     fields = [f"{row['underlying']}, ₹{m['strike']} call, ₹{m['put_strike']} put, {row['expiry']} expiry",
+              f"{_display(m, 'net_credit_pct')} net premium to expiry",
               f"{_display(m, 'annualized_net_yield')} annualized net yield",
               f"net credit ₹{_display(m, 'net_credit')}",
               f"expiry floor {_display(m, 'floor_pct')}", f"expiry cap {_display(m, 'cap_pct')}",

@@ -31,6 +31,11 @@ def weekdays(start, end):
         day += timedelta(days=1)
 
 
+def remember_missing(day, today):
+    """A 404 means a holiday only once NSE has had a week to publish the file."""
+    return day < today - timedelta(days=7)
+
+
 def fetch(client, day, pause):
     for attempt in range(4):
         response = client.get(URL.format(day=day))
@@ -67,8 +72,10 @@ def main():
                 continue
             payload = fetch(client, day, args.pause)
             if payload is None:
-                missing.add(day.isoformat())
-                missing_file.write_text(json.dumps(sorted(missing)))
+                # Today's file appears in the evening: only remember a 404 once the day is settled.
+                if remember_missing(day, args.end):
+                    missing.add(day.isoformat())
+                    missing_file.write_text(json.dumps(sorted(missing)))
                 holidays += 1
             else:
                 partial = target.with_suffix('.part')

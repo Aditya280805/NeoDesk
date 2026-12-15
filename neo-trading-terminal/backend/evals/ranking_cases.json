@@ -179,7 +179,7 @@
     "id": "collar-returns",
     "question": "Rank collars on ALPHA with expiry 2026-12-23 and max loss 4%",
     "filters": {},
-    "expected": {"strategy_key": "collar", "sort_by": "annualized_net_yield", "max_loss_pct": "4", "expiry": "2026-12-23"},
+    "expected": {"strategy_key": "collar", "sort_by": "net_credit_pct", "max_loss_pct": "4", "expiry": "2026-12-23"},
     "answer_patterns": ["ALPHA", "950 put", "12.17%", "expiry floor -4.00%", "expiry cap 6.00%"]
   },
   {

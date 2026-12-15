@@ -36,9 +36,9 @@ def parse_ban_csv(content, effective_session):
     return sorted(symbols)
 
 
-def fetch_ban_report(effective_session):
+def fetch_ban_report(effective_session, *, timeout=10):
     url = f"{ARCHIVE}/fo_secban_{effective_session:%d%m%Y}.csv"
-    with httpx.stream("GET", url, timeout=10, follow_redirects=False) as response:
+    with httpx.stream("GET", url, timeout=timeout, follow_redirects=False) as response:
         response.raise_for_status()
         content = bytearray()
         for chunk in response.iter_bytes():

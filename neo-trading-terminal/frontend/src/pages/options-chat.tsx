@@ -4,6 +4,7 @@ import { ArrowUp, ArrowUpRight, ChartCandlestick, FlaskConical, History, Plus, S
 import { BrandMark } from '@/components/PublicLink'
 import { ApiError, api, failure, money } from '@/lib/api'
 import PortfolioEvidence from '@/components/PortfolioEvidence'
+import HoldingReview from '@/components/chat/HoldingReview'
 import type { PortfolioSnapshot } from '@/lib/portfolioEvidence'
 import { PortfolioRiskEnvelope, RiskReport, canPublish } from '@/lib/portfolioRisk'
 import PortfolioRiskPanel from '@/components/PortfolioRiskPanel'
@@ -697,6 +698,9 @@ export default function OptionsChat() {
                     : <AnswerBody text={turn.answer} />}
                   {turn.scope === 'strategy_draft' && turn.draft && turn.resolution && <StrategyDraftCard draft={turn.draft} resolution={turn.resolution} />}
                 </div>
+                {turn.scope === 'portfolio' && (
+                  <HoldingReview question={turn.question} snapshot={turn.portfolio_snapshot} />
+                )}
                 {turn.scope === 'portfolio' && (
                   <details className="options-evidence-disclosure">
                     <summary className="options-evidence-summary">Show the holdings data used</summary>

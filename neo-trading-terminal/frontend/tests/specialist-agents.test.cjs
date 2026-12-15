@@ -18,6 +18,23 @@ const riskFixture = readFixture('risk.json')
 const clarifyFixture = readFixture('clarify.json')
 const scopeChangeFixture = readFixture('scope_change.json')
 
+test('holding review uses only a single matching row and keeps unverified prices visible', () => {
+  const Review = loadTs('components/chat/HoldingReview.tsx').default
+  const row = { symbol: 'ARE&M-EQ', currency: 'INR', calculated_pnl: '-2296.69', pnl_percent: '-18.64',
+    move_to_cost_pct: '22.91', five_percent_change: '501.34', issues: [] }
+  const render = rows => renderToStaticMarkup(React.createElement(Review, {
+    question: 'Review my ARE&M holding.',
+    snapshot: { sections: { holdings: { state: 'available', rows } }, exchange_freshness: 'unknown' },
+  }))
+  const html = render([row])
+  for (const expected of ['-18.64%', '+22.91%', '±₹501.34', 'Confirm the latest quote', 'loss budget']) {
+    assert.ok(html.includes(expected))
+  }
+  assert.equal(render([row, row]), '')
+  assert.equal(render([{ ...row, symbol: 'ARE' }]), '')
+  assert.doesNotMatch(render([{ ...row, identity_status: 'invalid' }]), /501.34|22.91/)
+})
+
 const deferred = () => {
   let resolve, reject
   const promise = new Promise((res, rej) => {

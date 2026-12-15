@@ -104,6 +104,15 @@ def row(raw,name,index,catalogue):
             if r.invested_value is None and r.average_price is not None: calc('invested_value',lambda: r.quantity*r.average_price,['quantity','averagePrice'],'holdings_cost')
             if r.market_value is None and r.last_price is not None: calc('market_value',lambda: r.quantity*r.last_price,['quantity','ltp'],'holdings_mark_to_market')
         if arithmetic and r.market_value is not None and r.invested_value is not None: calc('calculated_pnl',lambda: r.market_value-r.invested_value,['mktValue|quantity*ltp','holdingCost|quantity*averagePrice'],'holdings_unrealized')
+        if arithmetic and r.quantity and r.quantity > 0 and r.market_value is not None and r.market_value > 0:
+            calc('five_percent_change', lambda: r.market_value * Decimal('0.05'),
+                 ['market_value'], 'absolute_value_change_for_5pct_price_move')
+            if r.invested_value and r.invested_value > 0:
+                # Use the unrounded broker totals. Displayed average prices can be rounded.
+                calc('pnl_percent', lambda: (r.market_value - r.invested_value) * 100 / r.invested_value,
+                     ['market_value', 'invested_value'], 'return_on_cost_percent')
+                calc('move_to_cost_pct', lambda: (r.invested_value - r.market_value) * 100 / r.market_value,
+                     ['invested_value', 'market_value'], 'signed_move_to_cost_percent')
     elif name=='positions':
         b=[read(k)[1] for k in ('cfBuyQty','flBuyQty')]; s=[read(k)[1] for k in ('cfSellQty','flSellQty')]
         if all(v is not None for v in b): calc('buy_quantity',lambda: sum(b),['cfBuyQty','flBuyQty'],'buy_units',False)

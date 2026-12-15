@@ -34,7 +34,8 @@ def test_default_yields_response(monkeypatch):
     assert set(data) == {"strategy", "run", "offset", "limit", "ranking_state", "metric_definitions", "filters"}
     assert (data["offset"], data["limit"], data["ranking_state"]) == (0, 50, "stale")
     assert data["run"]["total"] == 2
-    assert [row["underlying"] for row in data["run"]["opportunities"]] == ["ALPHA", "BETA"]
+    # Default sort is premium to expiry: BETA 4% before ALPHA 2%.
+    assert [row["underlying"] for row in data["run"]["opportunities"]] == ["BETA", "ALPHA"]
     assert data["metric_definitions"] == rankings.METRICS
 
 

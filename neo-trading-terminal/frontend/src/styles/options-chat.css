@@ -154,6 +154,11 @@
 .answer-table th{font-weight:600;color:var(--muted);background:var(--panel-hover)}
 .answer-table tr:last-child td{border-bottom:0}
 .ai-chat .options-evidence-disclosure{margin-top:10px;background:transparent}
+.holding-review { margin-top: 14px; font-size: 14px; line-height: 1.6; color: var(--text); }
+.holding-review dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; padding: 12px 14px; border-radius: 8px; background: var(--panel-hover); margin: 0 0 14px; }
+.holding-review dt, .holding-review small { color: var(--muted); font-size: 12px; }
+.holding-review dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; font-size: 17px; font-weight: 600; }
+.holding-review p { margin: 4px 0 8px; }
 .ai-chat .options-evidence-summary{font-size:11.5px;color:var(--muted);background:transparent;justify-content:flex-start}
 .options-limitations-list{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:11px;line-height:1.6}
 

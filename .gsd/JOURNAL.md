@@ -51,3 +51,13 @@
 - Report and index source hashes are in neo-trading-terminal/docs/superpowers/specs/2026-12-regime-validation.md.
 
 ---
+
+## 2026-12-14 · Market data, strategy loading and holding reviews
+
+- Local PostgreSQL had stopped. Applied the existing 005 and 006 migrations and created the missing SQLite user_replay_rules table. The port 8000 health check returned healthy and /opportunities/ returned HTTP 200.
+- A separate signed-in browser session using the local reader and the NSE close for December 14 showed 4,589 calls and 4,538 collars, with 61 collars after the RELIANCE filter. Pagination, saved rule reload and archive expiry lookup succeeded.
+- Checked light and dark rendering with a fixture for a single holding and a simulated chat response. The latest broker capture was November 23. Live broker connectivity and model output were not evaluated.
+- Backend suite returned 1,044 passed and 13 skipped with two pytest cache permission warnings. After the rule fix, focused tests returned 36 passed and 2 skipped. Offline evaluations returned 6/6 chain, 11/11 portfolio and 15/15 rankings.
+- Frontend returned 127 passed, 0 failed. Lint was clean and the production build exported 19 pages.
+
+---

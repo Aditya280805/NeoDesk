@@ -11,6 +11,20 @@ def holding(**kw):
 def position(**kw):
     return dict(exSeg='nse_fo', netQty='2', ltp='10', cfBuyAmt='0', buyAmt='12', cfSellAmt='0', sellAmt='0', **kw)
 
+def test_holding_review_uses_totals_and_distinguishes_loss_from_recovery():
+    values = dict(holding(), quantity='14', averagePrice='880.25', holdingCost='12323.49',
+                  mktValue='10026.80', ltp='716.20')
+    row = snap('holdings', [values]).sections['holdings'].rows[0]
+    assert row.pnl_percent == Decimal('-18.64')
+    assert row.move_to_cost_pct == Decimal('22.91')
+    assert row.five_percent_change == Decimal('501.34')
+    assert row.provenance['move_to_cost_pct'].source == 'calculated'
+    for invalid in [dict(values, holdingCost='0'), dict(values, mktValue='0'),
+                    dict(values, currency='USD'), dict(values, quantity=None),
+                    dict(values, symbol='CONFLICT'), dict(values, mktValue=None, ltp=None)]:
+        row = snap('holdings', [invalid]).sections['holdings'].rows[0]
+        assert row.pnl_percent is None and row.move_to_cost_pct is None
+
 def test_empty_failed_and_invalid_sections_are_distinct():
     s=normalize_portfolio({'holdings':SectionObservation(raw={'data':[]}), 'positions':SectionObservation(error_code='private error'), 'orders':SectionObservation(raw={'oops':[]})},[],observed_at=NOW)
     assert [s.sections[k].state for k in ('holdings','positions','orders')]==['available','unavailable','invalid']

@@ -20,6 +20,9 @@
 .finder-filters input[type=date] { width: 148px; }
 .finder-filters input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--accent); }
 .finder-status strong { text-transform: capitalize; color: var(--text); }
+.finder-close-note { margin: 0 18px 14px; padding-left: 12px; border-left: 2px solid var(--accent); font-size: 13px; line-height: 1.55; }
+.finder-close-note p { margin: 0; }
+.finder-close-note p + p { color: var(--muted); }
 .finder-status span:last-child { margin-left: auto; }
 .finder-panel table { width: 100%; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .finder-panel :is(th, td) { padding: 11px 10px; text-align: right; }
@@ -56,6 +59,7 @@ body:has(.finder-drawer[open]) { overflow: hidden; }
 
 .mode-banner, .mode-link { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; }
 .mode-banner { padding: 14px 18px; font-variant-numeric: tabular-nums; }
+.mode-banner p { flex: 1 1 75%; margin: 0; color: var(--text); line-height: 1.55; font-size: 13px; }
 .finder-mode strong, .finder-mode b { color: var(--text); }
 .finder-mode svg, .mode-link:hover strong { color: var(--accent); }
 .mode-link { padding: 6px 10px; gap: 6px; width: fit-content; text-decoration: none; }

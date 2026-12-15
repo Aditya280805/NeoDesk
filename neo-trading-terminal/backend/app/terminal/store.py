@@ -57,6 +57,9 @@ class Store:
                 CREATE TABLE IF NOT EXISTS watchlist (
                     user_id INTEGER DEFAULT 1, instrument_id TEXT,
                     PRIMARY KEY (user_id, instrument_id));
+                CREATE TABLE IF NOT EXISTS user_replay_rules (
+                    owner INTEGER NOT NULL, name TEXT NOT NULL, definition TEXT NOT NULL,
+                    PRIMARY KEY (owner, name));
                 CREATE TABLE IF NOT EXISTS strategies (
                     id TEXT PRIMARY KEY, user_id INTEGER DEFAULT 1, name TEXT, strategy_type TEXT, instrument_id TEXT,
                     token TEXT, params TEXT NOT NULL, mode TEXT, status TEXT,

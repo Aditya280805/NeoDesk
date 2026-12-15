@@ -25,7 +25,7 @@ def market_reader(request: Request):
     require_fno_dashboard(config)
     dsn = config.database_url
     if dsn is None:
-        raise HTTPException(503, "Stored market data is unavailable.")
+        raise HTTPException(503, "Market storage is not configured. Start NeoDesk with run-local.ps1 or configure DATABASE_URL.")
     return FnoReadService(dsn.get_secret_value())
 
 
@@ -37,7 +37,7 @@ def read(response, action, *args):
     try:
         return action(*args)
     except psycopg.Error:
-        raise HTTPException(503, "Stored market data is unavailable.") from None
+        raise HTTPException(503, "Cannot read saved quotes. Check PostgreSQL and F&O migrations, then refresh.") from None
 
 
 @router.get("/status")

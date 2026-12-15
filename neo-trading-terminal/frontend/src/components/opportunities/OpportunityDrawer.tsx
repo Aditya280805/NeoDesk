@@ -48,6 +48,7 @@ export default function OpportunityDrawer({ selection, owned, close }: {
   selection: Selection; owned: boolean; close: () => void
 }) {
   const { row, definitions, run } = selection
+  const closing = run.source === 'nse_eod'
   const [action, setAction] = useState(selection.action)
   const dialog = useRef<HTMLDialogElement>(null)
   const [seed] = useState(() => ({ key: 1, legs: seedLegs(row, owned) }))
@@ -65,7 +66,7 @@ export default function OpportunityDrawer({ selection, owned, close }: {
       </header>
       <nav className="finder-tabs" aria-label="Contract tools">
         <button aria-pressed={action === 'details'} onClick={() => setAction('details')}>Details</button>
-        <button aria-pressed={action === 'risk'} onClick={() => setAction('risk')}>What-if</button>
+        {!closing && <button aria-pressed={action === 'risk'} onClick={() => setAction('risk')}>What-if</button>}
         <button aria-pressed={action === 'draft'} onClick={() => setAction('draft')}>Backtest</button>
       </nav>
       {row.blocked && <strong>Blocked</strong>}
@@ -78,7 +79,8 @@ export default function OpportunityDrawer({ selection, owned, close }: {
             {definitions[figure.key] && <dd className="fine-print">{definitions[figure.key].formula}</dd>}</div>)}</dl>
         <h3>Covered call</h3>
         {row.legs.map(leg => <p key={leg.instrument_id}>{leg.side === 'long' ? 'Long stock' : 'Short call'} · {leg.quantity} units · {leg.instrument_id}</p>)}
-        <a className="text-link" href={`/options-platform/?run=${run.id}&opportunity=${row.id}`}>Analyze saved quotes ↗</a>
+        {closing ? <p>Historical NSE closes on {run.session_date}. Execution prices and liquidity are unavailable.</p>
+          : <a className="text-link" href={`/options-platform/?run=${run.id}&opportunity=${row.id}`}>Analyze saved quotes ↗</a>}
         <details className="finder-raw">
           <summary>All saved fields</summary>
           <dl className="finder-metrics">{Object.entries(row.metrics).map(([key, value]) =>

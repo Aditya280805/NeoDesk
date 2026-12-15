@@ -116,11 +116,14 @@ def specialist_scope(scope: str, context: OptionsContext | None = None) -> Agent
         'Read only: no orders, policy changes, jobs, or personalized trade recommendations.',
     )
     if context is None and scope == 'portfolio':
-        return AgentScope('portfolio', 'analysis.1', 'get_portfolio_analysis_snapshot',
+        return AgentScope('portfolio', 'analysis.2', 'get_portfolio_analysis_snapshot',
             {'scope': 'portfolio', 'agent_id': 'portfolio_analysis', 'contract_version': 'analysis.1'},
             PortfolioAnalysisAnswer, common + (
                 'Explain only holdings, positions, funds, orders and data quality from current_portfolio_snapshot or get_portfolio_analysis_snapshot.',
                 'Answer the question asked: for a summary give total value, profit or loss and cash, then the holdings that matter most.',
+                'For a holding review, lead with the gain or loss in rupees and pnl_percent if present. Explain why it matters relative to cost. Avoid filler about how many entries exist.',
+                'When asked for next steps, identify a specific check that could change the decision. For a loss, compare the original reason for owning the shares with the latest results. For a gain, review the planned allocation. Never assume those facts, attribute a price move to news, or treat cost as a price target.',
+                'If exchange freshness is unknown, describe the value as recorded. A five_percent_change is a hypothetical rupee change in either direction, never a forecast.',
                 'Do not explain risk findings. Return exactly the current evidence_id in the evidence_ids field, never in the answer text.',) + ANSWER_STYLE)
     if context is None and scope == 'risk':
         return AgentScope('risk', 'risk.1', 'get_portfolio_risk_report',

@@ -1,14 +1,14 @@
 import type { LegForm } from './whatIfRisk'
 
 export const sorts = {
-  annualized_yield_pct: 'Annualized yield', risk_adjusted_yield: 'Risk-adjusted yield',
-  downside_cushion_pct: 'Cushion', prob_called: 'Lowest called chance',
-  gross_premium_yield_pct: 'Gross premium yield', if_called_return_pct: 'If-called return',
+  gross_premium_yield_pct: 'Premium %', annualized_yield_pct: 'Annualized yield',
+  risk_adjusted_yield: 'Risk-adjusted yield', prob_called: 'Lowest called chance',
+  if_called_return_pct: 'If-called return',
 }
 export type Sort = keyof typeof sorts
 export const defaults = {
   stock: '', expiry: '', days: '', cushion: '', probability: '', liquid: false, blocked: false,
-  sort: 'annualized_yield_pct' as Sort,
+  sort: 'gross_premium_yield_pct' as Sort,
 }
 export type Filters = typeof defaults
 export const pageSize = 25
@@ -33,6 +33,7 @@ export type Candidate = {
   legs: { instrument_id: string; side: string; quantity: string }[]
 }
 export type Ranking = {
+  session_date?: string
   id: string; input_cutoff: string; total: number; source: string; calculator_version: string
   coverage: { call_candidates?: number; call_exclusion_counts?: Record<string, number>; candidates?: number; ranked: number; blocked?: number; flagged: number; soft_flagged?: number
     universe?: { symbols_covered: number | null; contracts_covered: number | null; observed_calls: number; puts_covered?: number } }
@@ -43,7 +44,7 @@ export type Result = { run: Ranking | null; ranking_state: string
   metric_definitions: Record<string, { label: string; formula: string }> }
 
 export function rankingQuery(f: Filters, owned: boolean, offset: number, run: string, maxLoss?: string) {
-  const q = new URLSearchParams({ limit: String(pageSize), offset: String(offset), sort_by: maxLoss === undefined ? f.sort : 'annualized_net_yield',
+  const q = new URLSearchParams({ limit: String(pageSize), offset: String(offset), sort_by: maxLoss === undefined ? f.sort : 'net_credit_pct',
     min_days: '7', holdings_only: String(owned), include_flagged: String(f.blocked) })
   if (run) q.set('run_id', run)
   if (f.stock.trim()) q.set('underlying', f.stock.trim())
@@ -87,7 +88,7 @@ export function keyFigures(row: Pick<Candidate, 'metrics'>) {
   const m = row.metrics
   const score = m.liquidity_score == null ? '—' : Number(m.liquidity_score).toFixed(1) + ' / 100'
   return [
-    { key: 'annualized_yield_pct', label: 'Annualized yield', value: percent(m.annualized_yield_pct) },
+    { key: 'gross_premium_yield_pct', label: 'Premium to expiry', value: percent(m.gross_premium_yield_pct) },
     { key: 'downside_cushion_pct', label: 'Downside cushion', value: percent(m.downside_cushion_pct) },
     { key: 'prob_called', label: 'Chance of being called', value: percent(m.prob_called, true) },
     { key: 'iv', label: 'Implied volatility', value: percent(m.iv, true) },

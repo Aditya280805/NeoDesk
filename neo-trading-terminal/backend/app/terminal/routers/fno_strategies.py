@@ -15,7 +15,7 @@ from app.terminal.fno_strategy_store import list_definitions, read_completed_opp
 from app.terminal.options_market_contracts import MarketContract, MarketQuote, StrategyMarketEvidence
 from app.terminal.options_platform_store import PlatformStoreBusyError
 from pydantic import ValidationError
-from .fno_market import Reader, read
+from .fno_market import Reader, read, require_fno_dashboard
 from .options_agent import get_user_id
 
 router = APIRouter(prefix="/strategies")
@@ -23,16 +23,18 @@ from app.terminal.fno_replay import ArchiveReplay, Rules, Replay, price_legs, si
 
 
 @router.get("/builder/rules")
-def rules(request: Request, reader: Reader):
+def rules(request: Request):
     owner = get_user_id(request)
+    require_fno_dashboard(request.app.state.config)
     with request.app.state.store.connect() as db:
         return [Rules.model_validate_json(row[0]) for row in db.execute(
             "SELECT definition FROM user_replay_rules WHERE owner=? ORDER BY name", (owner,))]
 
 
 @router.post("/builder/rules")
-def save_rules(body: Rules, request: Request, reader: Reader):
+def save_rules(body: Rules, request: Request):
     owner = get_user_id(request)
+    require_fno_dashboard(request.app.state.config)
     with request.app.state.store.connect() as db:
         db.execute("INSERT INTO user_replay_rules VALUES (?,?,?) ON CONFLICT(owner,name) DO UPDATE SET definition=excluded.definition",
                    (owner, body.name, body.model_dump_json()))
@@ -144,9 +146,9 @@ async def yields(request: Request, response: Response, reader: Reader, key: str,
            min_liquidity: Annotated[int | None, Query(ge=0, le=100)] = None,
            holdings_only: bool = False,
            offset: Annotated[int, Query(ge=0, le=1000000)] = 0, limit: Annotated[int, Query(ge=1, le=100)] = 50):
-    if key == "collar" and sort_by not in {None, "annualized_net_yield"}:
-        raise HTTPException(422, "Collars rank by annualized net yield.")
-    if key == "covered_call" and (sort_by == "annualized_net_yield" or max_loss_pct is not None):
+    if key == "collar" and sort_by not in {None, "net_credit_pct", "annualized_net_yield"}:
+        raise HTTPException(422, "Collars rank by net premium or annualized net yield.")
+    if key == "covered_call" and (sort_by in {"net_credit_pct", "annualized_net_yield"} or max_loss_pct is not None):
         raise HTTPException(422, "Collar metrics require the collar strategy.")
     holdings = None
     if holdings_only:
@@ -154,8 +156,10 @@ async def yields(request: Request, response: Response, reader: Reader, key: str,
         holdings = ranking_holdings(await positions(request, response, reader, "covered_call", "broker"))
 
     def query():
+        mcp = getattr(getattr(request.app.state, "options_agent", None), "mcp", None)
         result = query_saved_rankings(
             reader.dsn, key, run_id=run_id, offset=offset, limit=limit,
+            closing=getattr(mcp, "closing_rankings", None),
             rate_percent=getattr(getattr(request.app.state, "config", None), "options_risk_free_rate_percent", None),
             underlying=underlying.upper() if underlying else None, expiry=expiry,
             include_flagged=include_flagged, sort_by=sort_by, holdings=holdings,
@@ -167,7 +171,7 @@ async def yields(request: Request, response: Response, reader: Reader, key: str,
         if run_id and not result["run"]:
             raise HTTPException(404, "Completed strategy run is unavailable.")
         modes = getattr(request.app.state, "market_modes", None)
-        if modes and key in {"covered_call", "collar"} and result["run"]:
+        if modes and key in {"covered_call", "collar"} and result["run"] and result.get("ranking_state") != "historical_close":
             modes.annotate_page(get_user_id(request), result["run"]["opportunities"])
         return result
     return await run_in_threadpool(read, response, query)

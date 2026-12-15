@@ -122,8 +122,9 @@ class NseEodOptions:
             except FileNotFoundError:
                 pass
             return None
-        timeout = max(0.1, min(2, deadline - monotonic()))
-        with httpx.stream('GET', url, timeout=timeout, follow_redirects=False) as response:
+        timeout = max(0.1, min(5, deadline - monotonic()))
+        with httpx.stream('GET', url, timeout=timeout, follow_redirects=False,
+                          headers={'User-Agent': 'Mozilla/5.0', 'Accept': '*/*'}) as response:
             if response.status_code in (404, 410):
                 return None
             response.raise_for_status()

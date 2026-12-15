@@ -15,7 +15,7 @@ test('queries preserve units, zero thresholds and pinned pagination', () => {
   assert.deepEqual(Object.fromEntries(params), {
     underlying: 'ABC', expiry: '2027-01-01', max_days: '30', min_days: '7', min_cushion_pct: '0',
     max_prob_called: '0.25', min_liquidity: '50', holdings_only: 'true', include_flagged: 'true',
-    sort_by: 'annualized_yield_pct', limit: '25', offset: '25', run_id: 'run'
+    sort_by: 'gross_premium_yield_pct', limit: '25', offset: '25', run_id: 'run'
   })
   const market = new URLSearchParams(lib.rankingQuery(lib.defaults, false, 0, ''))
   assert.equal(market.get('holdings_only'), 'false')
@@ -69,21 +69,23 @@ test('banner shows evidence and withholds strategy suggestions for unvalidated m
     assert.doesNotMatch(html, /collar/i)
     assert.ok(render(true).includes('href="/opportunities/"'))
   }
+  observation = { regime: 'LOW_VOL_TREND', label: 'Trending, calm', metrics: { adx14: 37.22 } }
+  assert.match(render(), /strength in either direction/)
   observation = null
   assert.match(render(), /Not available/)
 })
 
 test('collars rank by net yield and preserve a zero maximum loss filter', () => {
   const params = new URLSearchParams(lib.rankingQuery(lib.defaults, false, 0, '', '0'))
-  assert.equal(params.get('sort_by'), 'annualized_net_yield')
+  assert.equal(params.get('sort_by'), 'net_credit_pct')
   assert.equal(params.get('max_loss_pct'), '0')
   assert.equal(new URLSearchParams(lib.rankingQuery(lib.defaults, false, 0, '')).get('max_loss_pct'), null)
 })
 test('drawer key figures are formatted and raw values are rounded', () => {
-  const row = { metrics: { annualized_yield_pct: '28.571428571', downside_cushion_pct: '1.3307', prob_called: '0.349', iv: '0.2543',
+  const row = { metrics: { gross_premium_yield_pct: '28.571428571', downside_cushion_pct: '1.3307', prob_called: '0.349', iv: '0.2543',
     breakeven: '1282.7', liquidity_score: '76.88', if_called_return_pct: '3.64', gross_premium_per_lot: '1989.5', spread_ratio: '0.0346820809' } }
   const figures = Object.fromEntries(lib.keyFigures(row).map(f => [f.key, f.value]))
-  assert.equal(figures.annualized_yield_pct, '28.57%')
+  assert.equal(figures.gross_premium_yield_pct, '28.57%')
   assert.equal(figures.prob_called, '34.90%')
   assert.equal(figures.iv, '25.43%')
   assert.equal(figures.breakeven, '₹1282.70')

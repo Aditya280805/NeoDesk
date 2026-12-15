@@ -301,7 +301,9 @@ export default function BrokerPortfolio() {
                                   </button>
                                 )}
                                 <AskAiLink description={`Ask AI about ${p.symbol}`} ask={{ scope: 'portfolio',
-                                  question: `Explain my ${p.symbol} ${tab === 'holdings' ? 'holding' : 'position'}: quantity, average cost, current value and P&L, and any data-quality limits.` }} />
+                                  question: tab === 'holdings'
+                                    ? `Review my ${p.symbol} holding. What does the gain or loss mean relative to my cost, what should I check next, and how current are the prices?`
+                                    : `Review my ${p.symbol} position. Explain the quantity, cost and P&L, what I should check next and any data limits.` }} />
                                 {tab === 'positions' && p.quantity != null && p.quantity !== 0 && (
                                   <button
                                     type="button"

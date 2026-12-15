@@ -2,6 +2,7 @@ export type PortfolioIssue = { code: string; row_id: string | null; field: strin
 export type ValueProvenance = { source: 'provider' | 'calculated'; input_paths: string[]; formula_version: string | null; basis: string | null }
 type DecimalField = 'strike' | 'lot_size' | 'quantity' | 'available_quantity' | 'buy_quantity' | 'sell_quantity' | 'filled_quantity' | 'pending_quantity' | 'average_price' | 'last_price' | 'order_price' | 'trigger_price' | 'buy_price' | 'sell_price' | 'multiplier' | 'invested_value' | 'market_value' | 'provider_pnl' | 'calculated_pnl' | 'realized_pnl' | 'unrealized_pnl' | 'pnl_percent'
 export type PortfolioRow = Record<DecimalField, string | null> & {
+  move_to_cost_pct?: string | null; five_percent_change?: string | null
   row_id: string; exchange: string | null; token: string | null; symbol: string | null; contract_type: string | null; expiry: string | null
   currency: 'INR' | null; identity_verified: boolean | null; identity_status: 'verified' | 'unresolved' | 'ambiguous' | 'invalid' | null; identity_basis: string | null
   side: 'BUY' | 'SELL' | 'UNKNOWN' | null; status: string | null; order_id: string | null; product: string | null

@@ -320,7 +320,9 @@ npm ci
 #### 3. Start NeoDesk
 From `neo-trading-terminal/`, run `.\run-local.ps1` to serve the frontend and API together on port 8000.
 
-Covered Calls and Strategy Builder use saved F&O data. The Windows launcher uses the existing encrypted NeoDesk F&O reader profile when available. For other setups, set `DATABASE_URL` to the PostgreSQL reader connection before launching. See the [F&O database setup](docs/live-fno/SESSION-07.md) for the database and migrations.
+The Windows launcher starts the existing local PostgreSQL cluster and uses the encrypted NeoDesk F&O reader profile when available. With that profile it enables `OPTIONS_NSE_EOD_FALLBACK_ENABLED` unless explicitly configured. For other setups, set `DATABASE_URL` to the PostgreSQL reader connection. Apply the [F&O database migrations](docs/live-fno/SESSION-07.md) through `006_collar.sql` as the database owner. The app continues to use the reader role.
+
+When broker data is stale, unavailable or closed, Opportunities can compare traded NSE closing prices from a dated bhavcopy. Historical collars use the nearest traded put at or below the stock close for the same expiry and lot. The exchange ban list must be verified for that session before a row can be ranked. Live spreads, depth and bid-based actions require fresh collector data. Saved Strategy Builder rules are private to each account in local SQLite and can be loaded independently of the quote database.
 
 ---
 

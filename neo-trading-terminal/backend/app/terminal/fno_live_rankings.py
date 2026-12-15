@@ -38,6 +38,13 @@ def snapshot(db, dsn, definition, now, market, run_id=None, rate_percent=None):
         calculated_at = now
         input_cutoff = min(calculated_at, saved_at)
         if market["state"] in {"stale", "market_closed"}:
+            # For historical replay only, account for small exchange/local clock
+            # differences without admitting future timestamps to a live ranking.
+            input_cutoff = max([input_cutoff] + [
+                r["order_at"] for r in rows if r.get("order_at")
+                and input_cutoff < r["order_at"] <= min(calculated_at, saved_at + timedelta(seconds=2))
+                and r["order_at"].astimezone(IST).date() == input_cutoff.astimezone(IST).date()
+            ])
             now = input_cutoff
         session = now.astimezone(IST).date()
         ban = load_ban_report(db, session)
@@ -76,6 +83,12 @@ def page(run, offset, limit, underlying, expiry, sort_by, include_flagged, *,
     ]
     blocking_flags = COLLAR_BLOCKING_FLAGS if run.get("strategy_key") == "collar" else BLOCKING_FLAGS
     for row in run["opportunities"]:
+        m = row["metrics"]
+        if (run.get("strategy_key") == "collar" and m.get("net_credit_pct") is None
+                and m.get("annualized_net_yield") is not None and m.get("days_remaining")):
+            # Runs saved before net premium existed: undo the 365 ÷ days scaling.
+            row = dict(row, metrics=dict(m, net_credit_pct=str(
+                Decimal(m["annualized_net_yield"]) * int(m["days_remaining"]) / 365)))
         blocked = not blocking_flags.isdisjoint(row["flags"])
         if blocked and not include_flagged:
             continue

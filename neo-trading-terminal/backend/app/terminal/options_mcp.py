@@ -134,6 +134,9 @@ class OptionsMCP:
         self.snapshots, self.port = snapshots, port
         self.portfolio_service = portfolio_service
         self.ranking_dsn = ranking_dsn
+        from app.terminal.fno_closing import ClosingRankings
+        archive = getattr(snapshots, 'eod_archive', None)
+        self.closing_rankings = ClosingRankings(archive) if archive and ranking_dsn else None
         self.rate_percent = rate_percent
         self.market_modes = None
         self.capabilities = {}
@@ -173,7 +176,7 @@ class OptionsMCP:
             options = query.model_dump(exclude={'strategy_key'})
             async with asyncio.timeout(remaining):
                 result = await self._work(capability, query_saved_rankings, self.ranking_dsn, key, rate_percent=self.rate_percent,
-                                          holdings=capability.ranking_holdings, **options)
+                                          holdings=capability.ranking_holdings, closing=self.closing_rankings, **options)
             if result is None:
                 raise ValueError('Strategy is unavailable.')
             if self.market_modes is not None:

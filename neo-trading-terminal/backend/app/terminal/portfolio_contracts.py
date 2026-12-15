@@ -112,7 +112,8 @@ class PortfolioRow(EvidenceModel):
     @model_serializer(mode='wrap')
     def omit_absent_risk_metadata(self, handler):
         data = handler(self)
-        for field in ('underlying_key','underlying_identity_basis','inventory_coverage','inventory_coverage_basis'):
+        for field in ('underlying_key','underlying_identity_basis','inventory_coverage','inventory_coverage_basis',
+                      'move_to_cost_pct', 'five_percent_change'):
             if getattr(self,field) is None:
                 data.pop(field,None)
         return data
@@ -148,6 +149,8 @@ class PortfolioRow(EvidenceModel):
     realized_pnl: DecimalValue = None
     unrealized_pnl: DecimalValue = None
     pnl_percent: DecimalValue = None
+    move_to_cost_pct: DecimalValue = None
+    five_percent_change: NonnegativeDecimal = None
     side: Literal['BUY', 'SELL', 'UNKNOWN'] | None = None
     status: str | None = None
     order_id: str | None = None
